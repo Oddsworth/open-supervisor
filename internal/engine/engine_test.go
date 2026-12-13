@@ -1200,8 +1200,24 @@ func TestResumedTurnHearsItsWorktreeIsGone(t *testing.T) {
 	host.comments["7"] = []core.Comment{{ID: "c1", Kind: core.OnIssue, Author: "owner", Body: "one more thing", At: time.Now().UTC().Add(time.Second)}}
 	p.reconcile()
 	waitFor(t, "second turn", func() bool { return len(agent.turns()) == 2 && state(p, "7") == store.Review })
-	if body := agent.turns()[1].Body; !strings.Contains(body, "Your worktree is gone") {
+	body := agent.turns()[1].Body
+	if !strings.Contains(body, "Your worktree is gone") {
 		t.Fatalf("second turn body lacks the note:\n%s", body)
+	}
+	// Nothing was kept from .local/, so the note mustn't promise it back.
+	if strings.Contains(body, "puts back `.local/`") || !strings.Contains(body, "Nothing was kept from its `.local/`") {
+		t.Fatalf("the note promises a .local/ nobody kept:\n%s", body)
+	}
+	// With .local/ kept, as after an eviction for space, it promises it back.
+	shelf := worktree.Shelf(p.WorktreePath("7"))
+	if err := os.MkdirAll(shelf, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	host.comments["7"] = append(host.comments["7"], core.Comment{ID: "c2", Kind: core.OnIssue, Author: "owner", Body: "and another", At: time.Now().UTC().Add(2 * time.Second)})
+	p.reconcile()
+	waitFor(t, "third turn", func() bool { return len(agent.turns()) == 3 && state(p, "7") == store.Review })
+	if body := agent.turns()[2].Body; !strings.Contains(body, "puts back `.local/` as it was") {
+		t.Fatalf("the note doesn't promise the kept .local/ back:\n%s", body)
 	}
 }
 

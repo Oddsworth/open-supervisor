@@ -199,6 +199,12 @@ func Shelf(path string) string {
 	return filepath.Join(filepath.Dir(path), ".scratch", filepath.Base(path))
 }
 
+// Kept reports whether Evict kept the scratch folder of the removed worktree at path, so Setup will put it back.
+func Kept(path string) bool {
+	_, err := os.Stat(Shelf(path))
+	return err == nil
+}
+
 // restoreScratch puts back the scratch folder Evict shelved, when the worktree has none of its own yet.
 func (s Spec) restoreScratch() {
 	shelf := Shelf(s.Path)

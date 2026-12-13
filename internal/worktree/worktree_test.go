@@ -411,8 +411,14 @@ func TestEvictKeepsScratchForSetup(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("the evicted worktree is still there")
 	}
+	if !Kept(path) {
+		t.Fatal("Kept says nothing was kept from the evicted worktree")
+	}
 	if _, err := Setup(spec); err != nil {
 		t.Fatal(err)
+	}
+	if Kept(path) {
+		t.Fatal("Kept still says so once Setup has put the scratch folder back")
 	}
 	if data, err := os.ReadFile(script); err != nil || string(data) != "print(1)" {
 		t.Fatalf("the scratch file didn't come back with the worktree: %q %v", data, err)
@@ -427,7 +433,7 @@ func TestEvictKeepsScratchForSetup(t *testing.T) {
 	if err := Remove(spec); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(Shelf(path)); !os.IsNotExist(err) {
+	if Kept(path) {
 		t.Fatal("Remove left the kept scratch folder behind")
 	}
 	if _, err := Setup(spec); err != nil {

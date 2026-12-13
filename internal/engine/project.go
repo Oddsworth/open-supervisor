@@ -872,8 +872,16 @@ func (p *Project) inflight(except string) string {
 	return strings.Join(others, "\n")
 }
 
-// worktreeGone tells a resumed agent its worktree went since its last turn (cleared as spare, or by hand).
-const worktreeGone = "## Your worktree is gone\n\nThe issue's worktree isn't there any more. `agent worktree setup` makes it again from the branch, with everything committed and pushed, and puts back `.local/` as it was. Anything else that wasn't committed is lost."
+// worktreeGone tells a resumed agent its worktree went since its last turn (cleared as spare, or by hand). It
+// promises .local/ back only when it was kept (worktree.Kept): a worktree removed by hand, or before keeping it
+// existed, took .local/ with it.
+func worktreeGone(kept bool) string {
+	const gone = "## Your worktree is gone\n\nThe issue's worktree isn't there any more. `agent worktree setup` makes it again from the branch, with everything committed and pushed"
+	if kept {
+		return gone + ", and puts back `.local/` as it was. Anything else that wasn't committed is lost."
+	}
+	return gone + ". Nothing was kept from its `.local/`, so setup makes an empty one: rebuild what you need from there. Anything else that wasn't committed is lost too."
+}
 
 func (p *Project) turnBody(r *store.Record, events []core.Event, handoff bool) (args, body string) {
 	if handoff {
@@ -963,7 +971,7 @@ func (p *Project) runTurn(key string) {
 	worktree.Refresh(worktree.Spec{Root: p.Root, Path: p.WorktreePath(key), Copy: p.Spec.Worktree.Copy})
 	args, body := p.turnBody(r, events, handoff)
 	if r.Turns > 0 && worktree.Gone(p.Root, p.WorktreePath(key), p.BranchFor(key)) {
-		body += "\n\n" + worktreeGone
+		body += "\n\n" + worktreeGone(worktree.Kept(p.WorktreePath(key)))
 	}
 	body = withExtra(body, playbooks.Project(p.Root, "work-issue"))
 	ctx := context.Background()
