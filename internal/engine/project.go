@@ -1381,8 +1381,13 @@ func (p *Project) evaluateChecks(sha string) {
 	none := !result.Any && len(missing) == 0
 	// A PR that can't merge gets no workflows run: say that's why, rather than leave the agent to guess.
 	conflicts := len(result.Failed) == 0 && (none || len(missing) > 0) && view.Mergeable == core.MergeConflicting
+	stacked := 0
 	if conflicts {
-		// This event says it; the conflict event would only repeat it.
+		stacked = p.stackedOn(ctx, r.Key, view)
+	}
+	if conflicts && stacked == 0 {
+		// This event says it; the conflict event would only repeat it. A conflict held for the PR it is built on
+		// is left unmarked, to be reported once that PR has settled it if the PR's own commits still conflict.
 		mark := fmt.Sprintf("%d %s %s", view.ID, view.HeadSHA, view.BaseSHA)
 		p.Store.Update(r.Key, func(x *store.Record) { x.ConflictReported = mark })
 	}
@@ -1398,7 +1403,7 @@ func (p *Project) evaluateChecks(sha string) {
 			x.Preview = result.Preview
 		}
 	})
-	p.enqueue(r.Key, core.Event{Type: core.EvChecks, PR: pr, SHA: sha, Passed: len(result.Failed) == 0 && len(missing) == 0 && !conflicts, Failed: result.Failed, Missing: missing, Preview: result.Preview, None: none, Conflicts: conflicts, Base: view.Base, At: time.Now().UTC()})
+	p.enqueue(r.Key, core.Event{Type: core.EvChecks, PR: pr, SHA: sha, Passed: len(result.Failed) == 0 && len(missing) == 0 && !conflicts, Failed: result.Failed, Missing: missing, Preview: result.Preview, None: none, Conflicts: conflicts, StackedOn: stacked, Base: view.Base, At: time.Now().UTC()})
 }
 
 // rerunning watches a head whose checks were already reported again once they are under way afresh, so an agent

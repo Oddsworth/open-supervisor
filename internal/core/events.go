@@ -32,7 +32,9 @@ type Event struct {
 	Preview string    `json:"preview,omitempty"`
 	None    bool      `json:"none,omitempty"` // checks: nothing ran on the commit at all
 	// Conflicts, on checks that never reported: the PR conflicts with its base, which is why they didn't run.
-	Conflicts bool      `json:"conflicts,omitempty"`
+	Conflicts bool `json:"conflicts,omitempty"`
+	// StackedOn, with Conflicts: the open PR the branch is built on, which conflicts with the base itself.
+	StackedOn int       `json:"stackedOn,omitempty"`
 	Base      string    `json:"base,omitempty"`    // conflict: the base branch
 	BaseSHA   string    `json:"baseSha,omitempty"` // conflict: the base branch's head it conflicts with
 	Action    string    `json:"action,omitempty"`
@@ -117,9 +119,14 @@ func conflictAdvice(base string) string {
 	return fmt.Sprintf("Rebase the branch onto %s (fetch it from `$OPEN_SUPERVISOR_REMOTE` first), resolve the conflicts, rerun what the project's rules say must pass, force-push, and end the turn with `building`.", base)
 }
 
-// conflictChecks is why a conflicting PR's checks never ran.
-func conflictChecks(base string) string {
-	return "The PR conflicts with its base branch, and the code host doesn't run its workflows on a PR that can't merge: that's why. " + conflictAdvice(base) + " The checks start on the new head."
+// conflictChecks is why a conflicting PR's checks never ran. stackedOn is the PR the branch is built on when the
+// conflict is in that PR's commits.
+func conflictChecks(base string, stackedOn int) string {
+	why := "The PR conflicts with its base branch, and the code host doesn't run its workflows on a PR that can't merge: that's why. "
+	if stackedOn != 0 {
+		return why + fmt.Sprintf("The branch is built on PR #%d, which conflicts with the base branch itself, so the conflict is likely in its commits and only its agent can settle it: rebasing this branch onto the base branch won't help. Leave the branch as it is (wait on `pr:%d:merged` if nothing else wakes you); once that PR has settled it, you'll hear if this PR's own commits still conflict.", stackedOn, stackedOn)
+	}
+	return why + conflictAdvice(base) + " The checks start on the new head."
 }
 
 const missingAdvice = "The PR can't merge without them. A deploy service can queue a build behind an earlier one without reporting anything on the commit, so first look at its deploy list for this commit: another push would only queue another build. If it is queued or building, end the turn with `building`: you'll hear when it reports. If it never started, find out why (a `[skip …]` in the PR title or a commit message stops some deploys) and start it, often with a new push; if it shouldn't run on this PR, say so in your report."
@@ -167,7 +174,7 @@ func Render(events []Event) string {
 				if len(e.Missing) > 0 {
 					s = fmt.Sprintf("### Required checks never reported on PR #%d at %s: %s", e.PR, short(e.SHA), strings.Join(e.Missing, ", "))
 				}
-				parts = append(parts, s+"\n"+conflictChecks(e.Base))
+				parts = append(parts, s+"\n"+conflictChecks(e.Base, e.StackedOn))
 			case e.None:
 				parts = append(parts, fmt.Sprintf("### No checks ran on PR #%d at %s\nThe repo has no CI or deploy previews: treat the PR as checked once what the project's rules say must pass has passed locally.", e.PR, short(e.SHA)))
 			case e.Passed:
