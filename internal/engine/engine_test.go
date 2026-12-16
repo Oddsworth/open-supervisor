@@ -1307,6 +1307,67 @@ func TestConflictReachesTheAgentOncePerHeads(t *testing.T) {
 	}
 }
 
+func TestConflictInABasePRIsHeldForThePRBuiltOnIt(t *testing.T) {
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome {
+		key := strings.Fields(spec.Args)[0]
+		if key == "3" || !strings.Contains(spec.Args, "events") {
+			id := map[string]int{"3": 41, "4": 42}[key]
+			return core.Outcome{OK: true, Status: &core.Status{State: core.Building, Summary: "pushed", PRs: []int{id}}}
+		}
+		return review("rebased")
+	})
+	// PR 42's branch is built on PR 41's: 41's head is in its history.
+	gitIn(t, p.Root, "commit", "-q", "--allow-empty", "-m", "init")
+	gitIn(t, p.Root, "commit", "-q", "--allow-empty", "-m", "base PR")
+	under := gitIn(t, p.Root, "rev-parse", "HEAD")
+	gitIn(t, p.Root, "commit", "-q", "--allow-empty", "-m", "stacked PR")
+	over := gitIn(t, p.Root, "rev-parse", "HEAD")
+	host.mu.Lock()
+	host.prs[41] = core.PR{ID: 41, State: core.PROpen, Branch: "agent/issue-3", Base: "main", HeadSHA: under, BaseSHA: "ba5e000111", Mergeable: core.MergeConflicting}
+	host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: over, BaseSHA: "ba5e000111", Mergeable: core.MergeConflicting}
+	host.mu.Unlock()
+	host.issues["3"] = &core.Issue{Key: "3", Title: "Three", Open: true}
+	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+	p.reconcile()
+	waitFor(t, "building", func() bool {
+		a, b := p.Store.Get("3"), p.Store.Get("4")
+		return a != nil && b != nil && a.HeadSHA == under && b.HeadSHA == over && a.Turns == 2 && b.State == store.Building
+	})
+	// PR 41's agent heard about its conflict; PR 42's didn't.
+	time.Sleep(100 * time.Millisecond)
+	turns := len(agent.turns())
+	if r := p.Store.Get("4"); r.Turns != 1 || r.ConflictReported != "" {
+		t.Fatalf("PR #42 heard about PR #41's conflict: %d turns, reported %q", r.Turns, r.ConflictReported)
+	}
+	p.checkConflict("4", "", 1)
+	time.Sleep(100 * time.Millisecond)
+	if n := len(agent.turns()); n != turns {
+		t.Fatalf("PR #42 was asked to rebase for a conflict in PR #41's commits:\n%s", agent.turns()[n-1].Body)
+	}
+	// The checks that never ran say why, and whose conflict it is.
+	p.Store.Update("4", func(x *store.Record) {
+		old := time.Now().Add(-time.Hour)
+		x.HeadAt = &old
+	})
+	p.evaluateChecks(over)
+	waitFor(t, "checks turn", func() bool { return len(agent.turns()) > turns && state(p, "4") == store.Review })
+	body := agent.turns()[turns].Body
+	if !strings.Contains(body, "built on PR #41") || strings.Contains(body, "Rebase the branch onto main") {
+		t.Fatalf("checks turn:\n%s", body)
+	}
+	// PR 41 settles its conflict; 42's own commits still conflict, so now it hears.
+	host.mu.Lock()
+	pr := host.prs[41]
+	pr.Mergeable = core.MergeClean
+	host.prs[41] = pr
+	host.mu.Unlock()
+	p.checkConflict("4", "", 1)
+	waitFor(t, "conflict turn", func() bool { return len(agent.turns()) > turns+1 })
+	if body := agent.turns()[turns+1].Body; !strings.Contains(body, "PR #42 conflicts with main") || !strings.Contains(body, "Rebase the branch onto main") {
+		t.Fatalf("conflict turn:\n%s", body)
+	}
+}
+
 func TestChecksThatNeverRanSayThePRConflicts(t *testing.T) {
 	const sha = "d1e7d1e71234567890"
 	n := 0

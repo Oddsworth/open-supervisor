@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
 	"slices"
 	"time"
 
@@ -56,8 +58,42 @@ func (p *Project) checkConflict(key, base string, tries int) {
 			p.later(conflictRetry, func() { p.checkConflict(key, base, tries-1) })
 		}
 	case core.MergeConflicting:
+		if on := p.stackedOn(ctx, key, pr); on != 0 {
+			// Only the base PR's agent can settle it. Nothing is marked, so the next look (the base PR merging
+			// moves the base branch; a reconcile) reports it if the PR's own commits still conflict.
+			p.logf("%s: PR #%d conflicts with %s through PR #%d, which it is built on: held", p.ref(key), pr.ID, pr.Base, on)
+			return
+		}
 		p.reportConflict(key, pr)
 	}
+}
+
+// stackedOn is the open PR of another issue that pr's branch is built on (its head is in pr's history) and that
+// conflicts with the same base itself, or 0. When there is one, pr's conflict is likely in that PR's commits,
+// which only its agent can settle: rebasing pr wouldn't help. A head the main checkout doesn't have (pushed from
+// elsewhere) isn't taken for a base.
+func (p *Project) stackedOn(ctx context.Context, key string, pr core.PR) int {
+	for _, r := range p.Store.All() {
+		if r.Key == key || r.State == store.Finished || r.HeadSHA == "" || r.HeadSHA == pr.HeadSHA {
+			continue
+		}
+		id := openPR(r)
+		if id == 0 || id == pr.ID {
+			continue
+		}
+		if exec.CommandContext(ctx, "git", "-C", p.Root, "merge-base", "--is-ancestor", r.HeadSHA, pr.HeadSHA).Run() != nil {
+			continue
+		}
+		base, err := p.Repo.PR(ctx, id)
+		if err != nil {
+			p.callFailed(err, "%s: couldn't read PR #%d", p.ref(r.Key), id)
+			continue
+		}
+		if base.State == core.PROpen && base.Base == pr.Base && base.Mergeable == core.MergeConflicting {
+			return id
+		}
+	}
+	return 0
 }
 
 // reportConflict tells the agent its PR conflicts with the base branch, unless it was told about these heads.
