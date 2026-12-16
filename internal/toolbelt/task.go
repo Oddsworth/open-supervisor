@@ -26,11 +26,12 @@ func taskCmd(f *flags) *cobra.Command {
 			"for memory: run fewer or smaller tasks at once. A worktree a task runs from stays until the task ends.",
 	}
 	var dir string
-	var now bool
+	var now, light bool
 	start := &cobra.Command{
-		Use: "start <name> [--dir <dir>] [--now] -- <command> [args...]",
+		Use: "start <name> [--dir <dir>] [--now] [--light] -- <command> [args...]",
 		Short: "Start a task: runs the command detached from the current directory (or --dir); prints its log. " +
-			"--now starts it even while the host is busy, once a person has said to go on (alone with the name, it starts a waiting or held task)",
+			"--now starts it even while the host is busy, once a person has said to go on (alone with the name, it starts a waiting or held task). " +
+			"--light starts it whatever the host's load, for a command that does its work elsewhere (a cloud run it hands off and follows)",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			again := len(args) == 1 && cmd.ArgsLenAtDash() == -1
@@ -80,12 +81,7 @@ func taskCmd(f *flags) *cobra.Command {
 			t := engine.Task{Name: name, Issue: s.key, Command: command, Dir: dir, Log: strings.TrimSuffix(file, ".json") + ".log",
 				StartedAt: at, Outcome: "running"}
 			out := cmd.OutOrStdout()
-			busy, first := "", ""
-			if !now {
-				if first = engine.JobFirst(config.StateDir()); first == "" {
-					busy = engine.HostBusy(s.cfg.Settings.Host)
-				}
-			}
+			first, busy := heldBack(now, light, s.cfg.Settings.Host)
 			if first != "" {
 				t.Outcome, t.QueuedAt, t.CheckedAt, t.Busy, t.First = "queued", &at, &at, first, true
 				if err := engine.SaveTask(file, t); err != nil {
@@ -123,6 +119,7 @@ func taskCmd(f *flags) *cobra.Command {
 	}
 	start.Flags().StringVar(&dir, "dir", "", "where to run it (default the current directory)")
 	start.Flags().BoolVar(&now, "now", false, "start it even while the host is busy: only once a person has said to go on")
+	start.Flags().BoolVar(&light, "light", false, "the command does its work elsewhere (a cloud run it hands off and follows): start it whatever the host's load")
 	var all bool
 	list := &cobra.Command{
 		Use:   "list",
@@ -199,6 +196,25 @@ func taskCmd(f *flags) *cobra.Command {
 	}
 	cmd.AddCommand(start, list, stop, exec)
 	return cmd
+}
+
+// jobFirst and hostBusy say why a new task waits now (see engine.JobFirst, engine.HostBusy); tests replace them.
+var (
+	jobFirst = engine.JobFirst
+	hostBusy = engine.HostBusy
+)
+
+// heldBack says why a new task can't start now: a job that comes first, or else the host being busy; both ""
+// when it can. --now skips both, once a person has said to go on, and so does --light: a light task does its
+// work elsewhere and only follows it here, so the host's load doesn't hold it.
+func heldBack(now, light bool, h config.Host) (first, busy string) {
+	if now || light {
+		return "", ""
+	}
+	if first = jobFirst(config.StateDir()); first != "" {
+		return first, ""
+	}
+	return "", hostBusy(h)
 }
 
 // span says a whole number of hours or minutes in words: "2 hours", "15 minutes".
