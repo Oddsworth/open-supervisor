@@ -1326,12 +1326,21 @@ func TestConflictInABasePRIsHeldForThePRBuiltOnIt(t *testing.T) {
 	host.prs[41] = core.PR{ID: 41, State: core.PROpen, Branch: "agent/issue-3", Base: "main", HeadSHA: under, BaseSHA: "ba5e000111", Mergeable: core.MergeConflicting}
 	host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: over, BaseSHA: "ba5e000111", Mergeable: core.MergeConflicting}
 	host.mu.Unlock()
+	// The base PR is up before the one built on it, as it would be: started together, PR 42's conflict could be
+	// looked at before issue 3's record has PR 41's head, and nothing would be held.
 	host.issues["3"] = &core.Issue{Key: "3", Title: "Three", Open: true}
+	p.reconcile()
+	waitFor(t, "PR #41 building", func() bool {
+		a := p.Store.Get("3")
+		return a != nil && a.HeadSHA == under && a.Turns == 2 && a.State == store.Building
+	})
+	host.mu.Lock()
 	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+	host.mu.Unlock()
 	p.reconcile()
 	waitFor(t, "building", func() bool {
 		a, b := p.Store.Get("3"), p.Store.Get("4")
-		return a != nil && b != nil && a.HeadSHA == under && b.HeadSHA == over && a.Turns == 2 && b.State == store.Building
+		return b != nil && b.HeadSHA == over && a.Turns == 2 && b.State == store.Building
 	})
 	// PR 41's agent heard about its conflict; PR 42's didn't.
 	time.Sleep(100 * time.Millisecond)
