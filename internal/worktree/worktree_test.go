@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {
@@ -441,5 +442,43 @@ func TestEvictKeepsScratchForSetup(t *testing.T) {
 	}
 	if _, err := os.Stat(script); !os.IsNotExist(err) {
 		t.Fatal("a removed worktree's scratch file came back")
+	}
+}
+
+// Retire keeps a finished issue's scratch folder for a later comment to bring back, in place of an older one.
+func TestRetireKeepsTheNewestScratch(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	_ = os.MkdirAll(root, 0o755)
+	runGit(t, root, "init", "-q", "-b", "main")
+	_ = os.WriteFile(filepath.Join(root, ".gitignore"), []byte(".local/\n"), 0o644)
+	runGit(t, root, "add", ".")
+	runGit(t, root, "commit", "-qm", "init")
+	spec := Spec{Root: root, Path: Dir(filepath.Join(dir, "data"), "demo", "7"), Branch: "agent/issue-7", Base: "main"}
+	path, err := Setup(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A shelf left from before, which Setup didn't restore because the worktree had a .local/ of its own.
+	_ = os.MkdirAll(Shelf(path), 0o755)
+	_ = os.WriteFile(filepath.Join(Shelf(path), "old"), []byte("old"), 0o644)
+	_ = os.WriteFile(filepath.Join(path, Scratch, "deck.py"), []byte("print(1)"), 0o644)
+	if err := Retire(spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("the retired worktree is still there")
+	}
+	if _, err := os.Stat(filepath.Join(Shelf(path), "old")); !os.IsNotExist(err) {
+		t.Fatal("the older shelf wasn't replaced")
+	}
+	if info, err := os.Stat(Shelf(path)); err != nil || time.Since(info.ModTime()) > time.Minute {
+		t.Fatalf("the shelf isn't stamped with when it was kept: %v", err)
+	}
+	if _, err := Setup(spec); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(path, Scratch, "deck.py")); err != nil || string(data) != "print(1)" {
+		t.Fatalf("the scratch file didn't come back with the worktree: %q %v", data, err)
 	}
 }

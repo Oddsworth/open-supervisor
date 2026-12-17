@@ -1233,7 +1233,7 @@ func worktreeCmd(f *flags) *cobra.Command {
 						return fmt.Errorf("%w; leaving the worktree, since %s", err, lost)
 					}
 					fmt.Fprintf(cmd.ErrOrStderr(), "couldn't check %s's PRs (%v); removing the worktree, since everything on it is pushed\n", s.key, err)
-					return worktree.Remove(spec)
+					return worktree.Retire(spec)
 				}
 				for _, pr := range prs {
 					if pr.State == core.PROpen {
@@ -1246,7 +1246,7 @@ func worktreeCmd(f *flags) *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "leaving the worktree for the tasks running from it, waiting to start or held (%s); the supervisor removes it once they have ended or been dropped with agent task stop and the issue is finished\n", engine.TaskNames(tasks))
 				return nil
 			}
-			return worktree.Remove(spec)
+			return worktree.Retire(spec)
 		},
 	}
 	remove.Flags().BoolVar(&force, "force", false, "remove it even while a PR is open")

@@ -486,7 +486,7 @@ func (p *Project) taskEnded(t Task) {
 	if _, err := os.Stat(path); err != nil {
 		return
 	}
-	if err := worktree.Remove(worktree.Spec{Root: p.Root, Path: path}); err != nil {
+	if err := worktree.Retire(worktree.Spec{Root: p.Root, Path: path}); err != nil {
 		p.logf("%s: couldn't remove the worktree its tasks kept: %s", p.ref(t.Issue), logx.ErrText(err))
 	} else {
 		p.logf("%s: removed the worktree now its tasks have ended", p.ref(t.Issue))

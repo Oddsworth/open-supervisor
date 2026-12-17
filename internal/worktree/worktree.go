@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/alsiola/open-supervisor/internal/host"
 	"github.com/alsiola/open-supervisor/internal/proc"
@@ -478,21 +479,54 @@ func Evict(s Spec) error {
 		return nil
 	}
 	killWithin(s.Path)
-	src := filepath.Join(s.Path, Scratch)
-	if entries, err := os.ReadDir(src); err == nil && len(entries) > 0 {
-		shelf := Shelf(s.Path)
-		if _, err := os.Lstat(shelf); err == nil {
-			return fmt.Errorf("%s is already kept from an earlier removal at %s; leaving the worktree", Scratch, shelf)
-		}
-		if err := os.MkdirAll(filepath.Dir(shelf), 0o755); err != nil {
-			return fmt.Errorf("keeping %s: %w", Scratch, err)
-		}
-		if err := os.Rename(src, shelf); err != nil {
-			return fmt.Errorf("keeping %s: %w", Scratch, err)
-		}
-		s.logf("kept %s at %s", Scratch, shelf)
+	if err := s.shelve(false); err != nil {
+		return err
 	}
 	return remove(s)
+}
+
+// Retire removes the worktree of an issue that is finished, keeping its scratch folder on the shelf as Evict
+// does: a later comment or a reopen brings the issue back, and its agent back to what it kept in .local/. A
+// scratch folder kept from an earlier removal gives way to this one, which is newer. The engine clears the shelf
+// once the issue has stayed finished a while. The branch stays.
+func Retire(s Spec) error {
+	if _, err := os.Stat(s.Path); err != nil {
+		s.logf("no worktree at %s", s.Path)
+		return nil
+	}
+	killWithin(s.Path)
+	if err := s.shelve(true); err != nil {
+		return err
+	}
+	return remove(s)
+}
+
+// shelve moves the worktree's scratch folder, when there is anything in it, to its Shelf, stamped with the time
+// so the shelf's age is how long it has been kept. With replace unset, a shelf already there stops it.
+func (s Spec) shelve(replace bool) error {
+	src := filepath.Join(s.Path, Scratch)
+	if entries, err := os.ReadDir(src); err != nil || len(entries) == 0 {
+		return nil
+	}
+	shelf := Shelf(s.Path)
+	if _, err := os.Lstat(shelf); err == nil {
+		if !replace {
+			return fmt.Errorf("%s is already kept from an earlier removal at %s; leaving the worktree", Scratch, shelf)
+		}
+		if err := os.RemoveAll(shelf); err != nil {
+			return fmt.Errorf("replacing the %s kept at %s: %w", Scratch, shelf, err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(shelf), 0o755); err != nil {
+		return fmt.Errorf("keeping %s: %w", Scratch, err)
+	}
+	if err := os.Rename(src, shelf); err != nil {
+		return fmt.Errorf("keeping %s: %w", Scratch, err)
+	}
+	now := time.Now()
+	_ = os.Chtimes(shelf, now, now)
+	s.logf("kept %s at %s", Scratch, shelf)
+	return nil
 }
 
 func remove(s Spec) error {

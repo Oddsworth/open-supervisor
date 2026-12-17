@@ -164,7 +164,7 @@ Post a short start comment on the issue, e.g. `printf 'Working on this on branch
 ### 3. Do the work
 
 - Follow the project's rules, and load each rule skill they list before the work it covers.
-- Keep scratch files in the worktree's `.local/`, which setup creates (or another ignored folder the rules name). `.local/` lasts as long as the issue: if the worktree is removed to free disk, setup puts it back. Anything a deliverable is made from that someone else needs (a generator script for a document you hand over) belongs with the deliverable or in a commit, not only there.
+- Keep scratch files in the worktree's `.local/`, which setup creates (or another ignored folder the rules name). `.local/` lasts as long as the issue, and two weeks after it finishes: if the worktree is removed, setup puts it back. Anything a deliverable is made from that someone else needs (a generator script for a document you hand over) belongs with the deliverable or in a commit, not only there.
 - Before opening the PR, run what the rules say must pass (typecheck, tests, build) and make it pass.
 - Commit on the issue's branch with clear messages. The supervisor sets up commit signing (off unless the project asks for it), so don't pass signing flags.
 
