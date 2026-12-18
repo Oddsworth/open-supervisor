@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -866,8 +867,82 @@ func prCmd(f *flags) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.AddCommand(list, view, create, edit, comment, reply)
+	cmd.AddCommand(list, view, create, edit, comment, reply, mergeCmd(f))
 	return cmd
+}
+
+// mergeMethods are the ways agent pr merge can merge.
+var mergeMethods = []string{"squash", "merge", "rebase"}
+
+func mergeCmd(f *flags) *cobra.Command {
+	var method string
+	cmd := &cobra.Command{
+		Use:   "merge [pr]",
+		Short: "Merge a PR (default the issue's open PR), only when the owner has told you to",
+		Long: "Merge a PR (default the issue's open PR) through the supervisor's own login. Use it only when the owner " +
+			"has told you to merge it. It refuses a PR that isn't open, conflicts with its base branch, or whose checks " +
+			"haven't all passed, and it merges only the head the checks ran on. The supervisor resumes you with the merge, " +
+			"as when the owner merges: end the turn done.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if method != "" && !slices.Contains(mergeMethods, method) {
+				return fmt.Errorf("--method %q: use squash, merge or rebase", method)
+			}
+			s, err := open(f, len(args) == 0)
+			if err != nil {
+				return err
+			}
+			m, ok := s.b.Repo.(adapter.PRMerger)
+			if !ok {
+				return fmt.Errorf("%s can't merge PRs from here: ask the owner to merge it", s.b.Repo.Describe())
+			}
+			ctx, cancel := timeout()
+			defer cancel()
+			pr, err := s.pickPR(ctx, args)
+			if err != nil {
+				return err
+			}
+			if len(args) == 0 {
+				// A list of PRs doesn't say whether one conflicts; the PR itself does.
+				if pr, err = s.b.Repo.PR(ctx, pr.ID); err != nil {
+					return err
+				}
+			}
+			if err := mergeable(pr); err != nil {
+				return err
+			}
+			_, _, state, err := s.checkState(ctx, pr)
+			if err != nil {
+				return err
+			}
+			if state != checksPassed && state != checksNone {
+				return fmt.Errorf("PR #%d at %s: checks %s, so it can't merge yet (agent checks says which)", pr.ID, pr.HeadSHA, state)
+			}
+			out := cmd.OutOrStdout()
+			if s.dryRun {
+				fmt.Fprintf(out, "dry run: would merge PR #%d at %s\n", pr.ID, pr.HeadSHA)
+				return nil
+			}
+			if err := m.MergePR(ctx, pr.ID, pr.HeadSHA, method); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "merged PR #%d at %s: the supervisor resumes you with the merge, so end the turn done\n", pr.ID, pr.HeadSHA)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&method, "method", "", "squash, merge or rebase (default the repo's own choice)")
+	return cmd
+}
+
+// mergeable is why pr can't merge as it stands, or nil.
+func mergeable(pr core.PR) error {
+	switch {
+	case pr.State != core.PROpen:
+		return fmt.Errorf("PR #%d is %s, not open", pr.ID, pr.State)
+	case pr.Mergeable == core.MergeConflicting:
+		return fmt.Errorf("PR #%d conflicts with its base branch: rebase it, push and let the checks run first", pr.ID)
+	}
+	return nil
 }
 
 func checksCmd(f *flags) *cobra.Command {
@@ -892,30 +967,11 @@ func checksCmd(f *flags) *cobra.Command {
 					return err
 				}
 			}
-			c, err := s.b.Repo.Checks(ctx, pr.HeadSHA)
+			c, missing, state, err := s.checkState(ctx, pr)
 			if err != nil {
 				return err
 			}
-			var missing []string
-			if rc, ok := s.b.Repo.(adapter.RequiredChecker); ok && pr.Base != "" {
-				required, err := rc.RequiredChecks(ctx, pr.Base)
-				if err != nil {
-					return err
-				}
-				missing = c.Missing(required)
-			}
 			out := cmd.OutOrStdout()
-			state := "pending"
-			switch {
-			case !c.Any && len(missing) == 0:
-				state = "no checks"
-			case c.Complete && len(c.Failed) == 0 && len(missing) == 0:
-				state = "passed"
-			case c.Complete && len(c.Failed) > 0:
-				state = "failed"
-			case c.Complete || !c.Any:
-				state = "waiting on required checks"
-			}
 			if pr.Mergeable == core.MergeConflicting && len(c.Failed) == 0 && state != "passed" {
 				state += " (the PR conflicts with its base branch, so its workflows don't run)"
 			}
@@ -937,6 +993,43 @@ func checksCmd(f *flags) *cobra.Command {
 	}
 	cmd.AddCommand(rerunCmd(f))
 	return cmd
+}
+
+// Check states checkState gives.
+const (
+	checksPassed  = "passed"
+	checksNone    = "no checks"
+	checksFailed  = "failed"
+	checksPending = "pending"
+)
+
+// checkState reads the checks on pr's head and the required ones that haven't reported, and says where they
+// stand: passed, failed, pending, no checks, or waiting on required checks.
+func (s *session) checkState(ctx context.Context, pr core.PR) (core.Checks, []string, string, error) {
+	c, err := s.b.Repo.Checks(ctx, pr.HeadSHA)
+	if err != nil {
+		return c, nil, "", err
+	}
+	var missing []string
+	if rc, ok := s.b.Repo.(adapter.RequiredChecker); ok && pr.Base != "" {
+		required, err := rc.RequiredChecks(ctx, pr.Base)
+		if err != nil {
+			return c, nil, "", err
+		}
+		missing = c.Missing(required)
+	}
+	state := checksPending
+	switch {
+	case !c.Any && len(missing) == 0:
+		state = checksNone
+	case c.Complete && len(c.Failed) == 0 && len(missing) == 0:
+		state = checksPassed
+	case c.Complete && len(c.Failed) > 0:
+		state = checksFailed
+	case c.Complete || !c.Any:
+		state = "waiting on required checks"
+	}
+	return c, missing, state, nil
 }
 
 func rerunCmd(f *flags) *cobra.Command {

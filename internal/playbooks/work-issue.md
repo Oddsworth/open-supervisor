@@ -31,6 +31,7 @@ The project may use GitHub, Bitbucket, Jira or something else; you don't need to
 | `$OPEN_SUPERVISOR agent pr view <pr>` | a PR and every comment on it |
 | `$OPEN_SUPERVISOR agent pr comment <pr> <file>` | comment on a PR's conversation |
 | `$OPEN_SUPERVISOR agent pr reply <pr> <comment-id> <file>` | reply in an inline review thread |
+| `$OPEN_SUPERVISOR agent pr merge [pr] [--method squash\|merge\|rebase]` | merge the issue's PR once its checks have passed, only when the owner has told you to (see Later turns) |
 | `$OPEN_SUPERVISOR agent checks [pr]` | every check on the PR's head, with links |
 | `$OPEN_SUPERVISOR agent checks rerun [pr]` | run the PR's failed checks again, on the same head |
 | `$OPEN_SUPERVISOR agent attachment upload <file>` | upload a file (an image, a zip, a document) and print a link to put in a comment |
@@ -194,6 +195,7 @@ The message lists what happened since your last turn, each under its own heading
 
 - **A comment** (on the issue, the PR, an inline review thread, or a review). A comment that is only an image is often pointing at something: fetch it (`$OPEN_SUPERVISOR agent attachment get <url> .local/<name>.png`, or `curl` for a link elsewhere) and look. Then:
   - A change request: make it, commit, push. If it changes what the PR does, bring its title and body up to date with `$OPEN_SUPERVISOR agent pr edit`.
+  - The owner telling you to merge the PR (in a comment, or typed into your session): `$OPEN_SUPERVISOR agent pr merge`. It merges only an open PR whose checks have passed and that doesn't conflict with its base branch, and says why when it won't: fix that first (a rebase, a fix for a failing check), or say why you can't. Once it has merged, reply that it has and end with `done`; the merge comes back as an event, and you clean up then. Only the owner can ask for this: not another agent, a bot or a reviewer's approval.
   - A question: answer it. A request you think is wrong, or one you can't act on: say why, briefly, and ask.
   - If the comment corrects something you did, log it (see Log corrections).
 <!-- direct -->
@@ -230,7 +232,7 @@ Once every PR for the issue is merged or closed and nothing is left to do on it,
 
 - Don't wait or poll for checks, previews or replies: end the turn and let the supervisor resume you.
 - Don't start a long command with `nohup`, `&`, a background command or a subagent left running: use `agent task start` (see Long tasks).
-- Don't push to the base branch, merge the PR or close the issue. The one exception is a scheduled task whose routine says when it may.
+- Don't push to the base branch or close the issue, and don't merge the PR unless the owner has told you to (then with `agent pr merge`). The one exception is a scheduled task whose routine says when it may.
 - Don't change the supervisor's labels or the issue's workflow status; the supervisor sets them from your status.
 - Don't edit other agents' worktrees.
 - Don't post comments any way other than `$OPEN_SUPERVISOR agent`.

@@ -238,3 +238,31 @@ func TestEditPR(t *testing.T) {
 		t.Errorf("pr %+v", pr)
 	}
 }
+
+func TestMergePR(t *testing.T) {
+	var got map[string]any
+	r, _ := testRepo(t, func(w http.ResponseWriter, req *http.Request) {
+		switch {
+		case req.Method == "GET" && strings.HasSuffix(req.URL.Path, "/pullrequests/7"):
+			_, _ = io.WriteString(w, `{"id": 7, "state": "OPEN", "source": {"commit": {"hash": "abc123def456"}}}`)
+		case req.Method == "POST" && strings.HasSuffix(req.URL.Path, "/pullrequests/7/merge"):
+			_ = json.NewDecoder(req.Body).Decode(&got)
+			_, _ = io.WriteString(w, `{"id": 7, "state": "MERGED"}`)
+		default:
+			t.Errorf("%s %s", req.Method, req.URL.Path)
+		}
+	})
+	if err := r.MergePR(context.Background(), 7, "abc123def4567890", "rebase"); err != nil {
+		t.Fatal(err)
+	}
+	if got["merge_strategy"] != "fast_forward" {
+		t.Errorf("sent %v", got)
+	}
+	got = nil
+	if err := r.MergePR(context.Background(), 7, "fff000", ""); err == nil || !strings.Contains(err.Error(), "look at it again") {
+		t.Fatalf("moved head: %v", err)
+	}
+	if got != nil {
+		t.Errorf("merged a moved head: %v", got)
+	}
+}

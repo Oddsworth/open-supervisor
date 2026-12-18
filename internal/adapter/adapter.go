@@ -161,6 +161,13 @@ type CheckRerunner interface {
 	RerunFailed(ctx context.Context, sha string) ([]string, error)
 }
 
+// PRMerger is a repo that can merge a PR, so an agent the owner tells to merge does it through the supervisor.
+type PRMerger interface {
+	// MergePR merges PR id, but only while its head is still sha. method is squash, merge or rebase; empty takes
+	// the repo's own choice.
+	MergePR(ctx context.Context, id int, sha, method string) error
+}
+
 // PRRequest is a PR to open.
 type PRRequest struct {
 	Title, Body, Head, Base string
