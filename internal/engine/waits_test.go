@@ -108,6 +108,33 @@ func TestJobRunEndsAWait(t *testing.T) {
 	}
 }
 
+// A run already going when the wait is set ran on what came before it, so it doesn't end the wait, neither as
+// it ends nor when the reconcile reads the runs; the next run does.
+func TestJobRunStartedBeforeTheWaitDoesntEndIt(t *testing.T) {
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome { return review("ok") })
+	job := config.Job{Name: "refresh"}
+	if err := os.MkdirAll(p.Jobs.runsDir("refresh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	early := &JobRun{ID: "r1", Job: "refresh", StartedAt: time.Now().Add(-time.Hour), Outcome: "running"}
+	p.Jobs.saveRun(*early)
+	host.issues["47"] = &core.Issue{Key: "47", Title: "Check the refresh", Open: true, Labels: []string{"scheduled"}, Body: "<!-- waitFor: job:refresh; until 2099-01-01T00:00Z -->"}
+	p.reconcile()
+	waitFor(t, "held", func() bool {
+		r := p.Store.Get("47")
+		return r != nil && r.State == store.Scheduled && r.WaitSince != nil
+	})
+	early.Outcome = "ok"
+	p.Jobs.endRun(job, early)
+	p.checkWaits("47")
+	time.Sleep(200 * time.Millisecond)
+	if n := len(agent.turns()); n != 0 || state(p, "47") != store.Scheduled {
+		t.Fatalf("a run started before the wait ended it: %d turns, %s", n, state(p, "47"))
+	}
+	p.Jobs.endRun(job, &JobRun{ID: "r2", Job: "refresh", StartedAt: time.Now(), Outcome: "ok"})
+	waitFor(t, "ran", func() bool { return len(agent.turns()) == 1 })
+}
+
 func TestWaitTimesOutAndCancels(t *testing.T) {
 	var p *Project
 	n := 0
