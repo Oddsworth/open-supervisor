@@ -223,7 +223,7 @@ func condsText(cs []core.Cond, all bool) string { return core.CondsText(cs, all)
 func (p *Project) meet(f core.Fact) {
 	for _, r := range p.Store.All() {
 		for _, c := range r.Waits {
-			if c.Meets(f, p.Name) {
+			if c.Meets(f, p.Name) && !f.Before(r.WaitSince) {
 				p.met(r, c, f)
 				break
 			}
@@ -363,11 +363,12 @@ func (p *Project) poll(ctx context.Context, r *store.Record, c core.Cond) (core.
 		if owner.Jobs == nil {
 			return f, false
 		}
-		run, ok := owner.Jobs.lastRun(c.Ref)
-		if !ok || !after(run.EndedAt) {
+		// Only a run that started after the wait counts: one already going ran on what came before.
+		run, ok := owner.Jobs.endedSince(c.Ref, r.WaitSince)
+		if !ok {
 			return f, false
 		}
-		f.On = run.Outcome
+		f.On, f.Started = run.Outcome, run.StartedAt
 		return f, true
 	}
 	return f, false

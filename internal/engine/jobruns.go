@@ -97,7 +97,7 @@ func (j *Jobs) endRun(job config.Job, run *JobRun) {
 	j.saveRun(*run)
 	j.captureRun(job, *run)
 	if j.p != nil && j.p.hub != nil {
-		go j.p.hub.fact(core.Fact{Kind: core.CondJob, Project: j.p.Name, Ref: job.Name, On: run.Outcome})
+		go j.p.hub.fact(core.Fact{Kind: core.CondJob, Project: j.p.Name, Ref: job.Name, On: run.Outcome, Started: run.StartedAt})
 	}
 	keep := job.KeepRuns
 	if keep <= 0 {
@@ -146,6 +146,16 @@ func (j *Jobs) lastRun(name string) (JobRun, bool) {
 		return JobRun{}, false
 	}
 	return runs[0], true
+}
+
+// endedSince is the job's newest kept run that started after since (any, with since nil) and has ended.
+func (j *Jobs) endedSince(name string, since *time.Time) (JobRun, bool) {
+	for _, r := range j.Runs(name) {
+		if r.EndedAt != nil && (since == nil || r.StartedAt.After(*since)) {
+			return r, true
+		}
+	}
+	return JobRun{}, false
 }
 
 // lastLine is the last line of a run's output that isn't blank.

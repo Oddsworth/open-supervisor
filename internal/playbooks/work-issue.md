@@ -54,7 +54,7 @@ When the work can't go on until something happens, park the issue and let the su
 - `$OPEN_SUPERVISOR agent wait pr:1257:merged <file>`: until another PR merges (`:closed` for closed without merging). A PR that ends the other way wakes you too.
 - `agent wait issue:1267:closed <file>`: until another issue closes.
 - `agent wait issue:1267:review <file>`: until the agent on another issue ends a turn in that state (`building`, `review`, `help`, `done`, `finished`), e.g. once it has reported.
-- `agent wait job:backup <file>`: until the next run of one of the project's jobs ends.
+- `agent wait job:backup <file>`: until the next run of one of the project's jobs ends. A run already going when you wait doesn't count: only one that starts after it.
 - `agent wait --until 2026-10-25T09:00Z <file>`: until a time (a match being played, a date the issue names). Use an ISO time with `Z` or an offset.
 
 Write `<project>/` before the number, key or name for another project under the same supervisor (`pr:club/88:merged`). Give several conditions and any one of them wakes you; add `--all` to be woken only once every one of them has happened. Add `--until` to any wait as the latest it should last; use it whenever what you're waiting for might never happen. The file says what you're waiting for and why. If it has already happened, the command says so: carry on instead.

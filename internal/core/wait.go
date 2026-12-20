@@ -14,7 +14,7 @@ type CondKind string
 const (
 	CondPR    CondKind = "pr"    // a PR merging or closing
 	CondIssue CondKind = "issue" // an issue closing, or the agent on it ending a turn in a state
-	CondJob   CondKind = "job"   // a run of one of a project's jobs ending
+	CondJob   CondKind = "job"   // a run of one of a project's jobs, started after the wait was set, ending
 )
 
 // Cond is one thing an issue can wait on: `pr:1257:merged`, `issue:12:review`, `job:backup`, each optionally
@@ -160,6 +160,14 @@ type Fact struct {
 	Ref     string
 	// On is merged or closed for a PR, closed or the agent state for an issue, the run's outcome for a job.
 	On string
+	// Started is when a job's run started. A wait set after that isn't met by it: the run was already going
+	// (on the code, data or config from before what the issue waits for), so only the next run counts.
+	Started time.Time
+}
+
+// Before reports whether the fact is a job run that started before a wait set at since, so doesn't meet it.
+func (f Fact) Before(since *time.Time) bool {
+	return f.Kind == CondJob && since != nil && !f.Started.IsZero() && f.Started.Before(*since)
 }
 
 // Meets reports whether the fact ends a wait on the condition, for a waiting issue in project own. A PR that
