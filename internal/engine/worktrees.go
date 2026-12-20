@@ -94,19 +94,31 @@ func (p *Project) sweepWorktrees() {
 	p.killOrphans()
 }
 
-// ClearShelves removes the scratch folders kept for evicted worktrees (worktree.Shelf) whose issues are finished
-// or no longer held, so nobody will make their worktrees again.
+// ShelfLife is how long the scratch folder of a finished issue's worktree is kept (worktree.Retire): long enough
+// for a comment on the closed issue to bring its agent back to it.
+var ShelfLife = 14 * 24 * time.Hour
+
+// ClearShelves removes the scratch folders kept for removed worktrees (worktree.Shelf) whose issues are no longer
+// held, or have been finished, or kept, for over ShelfLife, so nobody is likely to make their worktrees again.
 func ClearShelves(dataDir, project string, st *store.Store, logf func(string, ...any)) {
-	live := map[string]bool{}
+	finished, live := map[string]bool{}, map[string]bool{}
 	for _, r := range st.All() {
-		if r.State != store.Finished {
-			live[worktree.Shelf(worktree.Dir(dataDir, project, r.Key))] = true
+		shelf := worktree.Shelf(worktree.Dir(dataDir, project, r.Key))
+		if r.State == store.Finished {
+			finished[shelf] = true
+		} else {
+			live[shelf] = true
 		}
 	}
 	shelves, _ := filepath.Glob(filepath.Join(dataDir, "worktrees", project, ".scratch", "issue-*"))
 	for _, shelf := range shelves {
 		if live[shelf] {
 			continue
+		}
+		if finished[shelf] {
+			if info, err := os.Stat(shelf); err == nil && time.Since(info.ModTime()) < ShelfLife {
+				continue
+			}
 		}
 		if err := os.RemoveAll(shelf); err != nil {
 			logf("couldn't clear the kept scratch folder %s: %s", shelf, logx.ErrText(err))
@@ -131,10 +143,14 @@ func RemoveSpare(root, remote string, spare []SpareWorktree, logf func(string, .
 				continue
 			}
 		}
-		// A landed issue isn't over, so its agent may come back to what it kept in .local/.
+		// A landed issue isn't over, so its agent may come back to what it kept in .local/; so may a finished
+		// one's, brought back by a comment or a reopen. Only a worktree no record holds goes with its .local/.
 		remove := worktree.Remove
-		if w.Landed {
+		switch {
+		case w.Landed:
 			remove = worktree.Evict
+		case w.Key != "":
+			remove = worktree.Retire
 		}
 		if err := remove(spec); err != nil {
 			logf("couldn't remove the spare worktree %s: %s", w.Path, logx.ErrText(err))

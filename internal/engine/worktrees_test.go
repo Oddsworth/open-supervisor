@@ -81,17 +81,57 @@ func TestRemoveSpareKeepsUnpushedWorkOfALandedIssue(t *testing.T) {
 	}
 }
 
+// A finished issue comes back on a later comment or a reopen, so its spare worktree keeps .local/ on the shelf;
+// one no record holds doesn't.
+func TestRemoveSpareKeepsAFinishedIssuesScratch(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "repo")
+	gitIn(t, dir, "init", "-q", "-b", "main", root)
+	_ = os.WriteFile(filepath.Join(root, ".gitignore"), []byte(".local/\n"), 0o644)
+	gitIn(t, root, "add", ".")
+	gitIn(t, root, "commit", "-qm", "init")
+	data := filepath.Join(dir, "data")
+	var spare []SpareWorktree
+	for _, key := range []string{"1", "2"} {
+		path, err := worktree.Setup(worktree.Spec{Root: root, Path: worktree.Dir(data, "web", key), Branch: "agent/issue-" + key, Base: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(path, worktree.Scratch, "deck.py"), []byte("print(1)"), 0o644)
+		old := time.Now().Add(-2 * spareAge)
+		_ = os.Chtimes(path, old, old)
+		spare = append(spare, SpareWorktree{Path: path})
+	}
+	spare[0].Key = "1"
+	if n := RemoveSpare(root, "", spare, t.Logf); n != 2 {
+		t.Fatalf("removed %d, want 2", n)
+	}
+	if !worktree.Kept(spare[0].Path) {
+		t.Fatal("the finished issue's .local/ wasn't kept")
+	}
+	if worktree.Kept(spare[1].Path) {
+		t.Fatal("the .local/ of a worktree no record holds was kept")
+	}
+}
+
 func TestClearShelves(t *testing.T) {
 	data := t.TempDir()
 	st := store.New(t.TempDir(), nil)
 	st.Create("1", "live", "", "s1")
-	st.Create("2", "finished", "", "s2")
-	st.Update("2", func(r *store.Record) { r.State = store.Finished })
-	for _, key := range []string{"1", "2", "3"} {
+	// 2 finished just now and 4 long ago; no record holds 3.
+	for _, key := range []string{"2", "4"} {
+		st.Create(key, "finished", "", "s"+key)
+		st.Update(key, func(r *store.Record) { r.State = store.Finished })
+	}
+	for _, key := range []string{"1", "2", "3", "4"} {
 		_ = os.MkdirAll(worktree.Shelf(worktree.Dir(data, "web", key)), 0o755)
 	}
+	old := time.Now().Add(-ShelfLife - time.Hour)
+	for _, key := range []string{"1", "4"} {
+		_ = os.Chtimes(worktree.Shelf(worktree.Dir(data, "web", key)), old, old)
+	}
 	ClearShelves(data, "web", st, t.Logf)
-	for key, want := range map[string]bool{"1": true, "2": false, "3": false} {
+	for key, want := range map[string]bool{"1": true, "2": true, "3": false, "4": false} {
 		_, err := os.Stat(worktree.Shelf(worktree.Dir(data, "web", key)))
 		if (err == nil) != want {
 			t.Errorf("shelf of %s kept = %v, want %v", key, err == nil, want)
