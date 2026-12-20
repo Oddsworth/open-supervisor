@@ -420,6 +420,35 @@ func (r *Repo) EditPR(ctx context.Context, id int, title, body string) (core.PR,
 	return p.pr(), nil
 }
 
+// MergePR merges a pull request, only while its head is sha. Bitbucket calls rebase fast_forward and merge
+// merge_commit; with no method it takes the branch's own default.
+func (r *Repo) MergePR(ctx context.Context, id int, sha, method string) error {
+	if r.c.dryRun {
+		return nil
+	}
+	pr, err := r.PR(ctx, id)
+	if err != nil {
+		return err
+	}
+	if pr.HeadSHA != "" && !strings.HasPrefix(sha, pr.HeadSHA) && !strings.HasPrefix(pr.HeadSHA, sha) {
+		return fmt.Errorf("PR #%d's head is %s, not %s: look at it again before merging", id, pr.HeadSHA, sha)
+	}
+	body := map[string]any{}
+	switch method {
+	case "":
+	case "squash":
+		body["merge_strategy"] = "squash"
+	case "merge":
+		body["merge_strategy"] = "merge_commit"
+	case "rebase":
+		body["merge_strategy"] = "fast_forward"
+	default:
+		return fmt.Errorf("unknown merge method %q (squash, merge or rebase)", method)
+	}
+	_, err = r.c.api.Do(ctx, "POST", r.path("pullrequests/%d/merge", id), body, nil)
+	return err
+}
+
 func (r *Repo) postComment(ctx context.Context, id int, body map[string]any) (string, error) {
 	if r.c.dryRun {
 		return "", nil

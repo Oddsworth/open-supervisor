@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alsiola/open-supervisor/internal/adapter"
 	"github.com/alsiola/open-supervisor/internal/config"
 	"github.com/alsiola/open-supervisor/internal/core"
 	"github.com/alsiola/open-supervisor/internal/engine"
@@ -173,5 +174,63 @@ func TestTaskHeldBack(t *testing.T) {
 	}
 	if f, b := heldBack(false, true, config.Host{}); f != "" || b != "" {
 		t.Errorf("--light while a job comes first: first %q, busy %q", f, b)
+	}
+}
+
+func TestPRMergeNeedsAKnownMethod(t *testing.T) {
+	cmd := Command()
+	cmd.SetArgs([]string{"pr", "merge", "7", "--method", "octopus"})
+	cmd.SetOut(new(strings.Builder))
+	cmd.SetErr(new(strings.Builder))
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "squash, merge or rebase") {
+		t.Fatalf("err: %v", err)
+	}
+}
+
+func TestMergeableRefusesWhatCantMerge(t *testing.T) {
+	for _, c := range []struct {
+		pr   core.PR
+		want string
+	}{
+		{core.PR{ID: 7, State: core.PROpen, Mergeable: core.MergeClean}, ""},
+		{core.PR{ID: 7, State: core.PROpen}, ""},
+		{core.PR{ID: 7, State: core.PRMerged}, "not open"},
+		{core.PR{ID: 7, State: core.PROpen, Mergeable: core.MergeConflicting}, "conflicts"},
+	} {
+		err := mergeable(c.pr)
+		if (c.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%+v: got %v, want %q", c.pr, err, c.want)
+		}
+	}
+}
+
+// checksRepo answers Checks with c and RequiredChecks with required.
+type checksRepo struct {
+	adapter.Repo
+	c        core.Checks
+	required []string
+}
+
+func (r checksRepo) Checks(context.Context, string) (core.Checks, error) { return r.c, nil }
+func (r checksRepo) RequiredChecks(context.Context, string) ([]string, error) {
+	return r.required, nil
+}
+
+func TestCheckState(t *testing.T) {
+	pr := core.PR{ID: 7, HeadSHA: "abc", Base: "main"}
+	for _, c := range []struct {
+		repo checksRepo
+		want string
+	}{
+		{checksRepo{c: core.Checks{Any: true, Complete: true}}, checksPassed},
+		{checksRepo{}, checksNone},
+		{checksRepo{c: core.Checks{Any: true, Complete: true, Failed: []string{"test"}}}, checksFailed},
+		{checksRepo{c: core.Checks{Any: true}}, checksPending},
+		{checksRepo{c: core.Checks{Any: true, Complete: true}, required: []string{"preview"}}, "waiting on required checks"},
+	} {
+		s := &session{b: &engine.Bound{Repo: c.repo}}
+		if _, _, got, err := s.checkState(context.Background(), pr); err != nil || got != c.want {
+			t.Errorf("%+v: got %q %v, want %q", c.repo, got, err, c.want)
+		}
 	}
 }

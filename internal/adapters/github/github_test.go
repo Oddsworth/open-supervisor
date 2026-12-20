@@ -742,3 +742,35 @@ func TestMergeableFromThePull(t *testing.T) {
 		}
 	}
 }
+
+func TestMergePRTakesTheRepoMethodAndHead(t *testing.T) {
+	var got map[string]any
+	_, rp := bound(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/octo/widgets":
+			fmt.Fprint(w, `{"allow_squash_merge": false, "allow_merge_commit": true, "allow_rebase_merge": true}`)
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/octo/widgets/pulls/7/merge":
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			fmt.Fprint(w, `{"merged": true}`)
+		default:
+			t.Errorf("%s %s", r.Method, r.URL.Path)
+		}
+	}))
+	if err := rp.MergePR(context.Background(), 7, "abc", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got["sha"] != "abc" || got["merge_method"] != "merge" {
+		t.Errorf("sent %v", got)
+	}
+}
+
+func TestMergePRSaysWhyGitHubRefused(t *testing.T) {
+	_, rp := bound(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		fmt.Fprint(w, `{"message": "Required status check is expected"}`)
+	}))
+	err := rp.MergePR(context.Background(), 7, "abc", "squash")
+	if err == nil || !strings.Contains(err.Error(), "won't merge PR #7 yet") {
+		t.Fatalf("err: %v", err)
+	}
+}

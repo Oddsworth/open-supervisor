@@ -822,6 +822,43 @@ func (r *Repo) EditPR(ctx context.Context, id int, title, body string) (core.PR,
 	return p.pr(), nil
 }
 
+// MergePR merges a pull request as the writer (the bot app when there is one), only while its head is sha. With
+// no method it takes the first the repo allows of squash, merge and rebase.
+func (r *Repo) MergePR(ctx context.Context, id int, sha, method string) error {
+	if method == "" {
+		var repo struct {
+			Squash bool `json:"allow_squash_merge"`
+			Merge  bool `json:"allow_merge_commit"`
+			Rebase bool `json:"allow_rebase_merge"`
+		}
+		if _, err := r.c.call(ctx, false, r.repo, http.MethodGet, "/repos/"+r.repo, nil, &repo); err != nil {
+			return err
+		}
+		switch {
+		case repo.Squash:
+			method = "squash"
+		case repo.Merge:
+			method = "merge"
+		case repo.Rebase:
+			method = "rebase"
+		}
+	}
+	body := map[string]any{"sha": sha}
+	if method != "" {
+		body["merge_method"] = method
+	}
+	_, err := r.c.call(ctx, true, r.repo, http.MethodPut, r.path("/pulls/%d/merge", id), body, nil)
+	switch {
+	case adapter.IsStatus(err, http.StatusConflict):
+		return fmt.Errorf("PR #%d's head is no longer %s: look at it again before merging: %w", id, sha, err)
+	case adapter.IsStatus(err, http.StatusMethodNotAllowed):
+		return fmt.Errorf("GitHub won't merge PR #%d yet (a required review or check, or branch protection): %w", id, err)
+	case adapter.IsStatus(err, http.StatusForbidden) || adapter.IsStatus(err, http.StatusNotFound):
+		return fmt.Errorf("the login that writes to %s can't merge PRs (give the app or token contents write): %w", r.repo, err)
+	}
+	return err
+}
+
 func (r *Repo) CommentPR(ctx context.Context, id int, body string, mark core.AgentMark) (string, error) {
 	return r.post(ctx, r.path("/issues/%d/comments", id), withMark(body, mark))
 }
