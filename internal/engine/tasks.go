@@ -291,9 +291,16 @@ func ExecTask(file string) error {
 	cmd.WaitDelay = 30 * time.Second
 	err := cmd.Run()
 	cancel()
-	// The record as saved after the wrapper started, with its pid.
-	if again, ok := ReadTask(file); ok {
-		t = again
+	// The record as saved after the wrapper started, with its pid. A command that ends at once can beat
+	// StartTask's save: wait for it, or that save would land after this one and the end would be lost.
+	for wait := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		again, ok := ReadTask(file)
+		if ok {
+			t = again
+		}
+		if !ok || t.PID == os.Getpid() || time.Now().After(wait) {
+			break
+		}
 	}
 	now := time.Now().UTC()
 	t.EndedAt = &now
