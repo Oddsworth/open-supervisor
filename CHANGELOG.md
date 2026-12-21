@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.12.0](https://github.com/Oddsworth/open-supervisor/compare/v1.11.0...v1.12.0) (2026-12-21)
+
+### Features
+
+* hold future work in a second tracker, opening it in the main tracker when due ([#173](https://github.com/Oddsworth/open-supervisor/issues/173)) ([4a50bc6](https://github.com/Oddsworth/open-supervisor/commit/4a50bc6e526ac22793fa05a5ebdddb5a44059303)), closes [#172](https://github.com/Oddsworth/open-supervisor/issues/172)
+* **tasks:** let agent task start --light skip the host's load for work done elsewhere ([#159](https://github.com/Oddsworth/open-supervisor/issues/159)) ([4fa9dff](https://github.com/Oddsworth/open-supervisor/commit/4fa9dff8e0401a5d751ae0fa62331c9fbac471a8))
+* **toolbelt:** let an agent merge its PR when the owner tells it to ([#165](https://github.com/Oddsworth/open-supervisor/issues/165)) ([7de2d1b](https://github.com/Oddsworth/open-supervisor/commit/7de2d1ba00a6e53f6325ff416dafaa19bd7d70e2))
+
+### Bug Fixes
+
+* **engine:** end a job wait only on a run that starts after the wait is set ([#167](https://github.com/Oddsworth/open-supervisor/issues/167)) ([a5007c6](https://github.com/Oddsworth/open-supervisor/commit/a5007c64778d996a44df3716bbe0e7aa26cd14e6))
+* **engine:** hold a stacked PR's conflict while the PR it is built on conflicts ([#157](https://github.com/Oddsworth/open-supervisor/issues/157)) ([7b5d4fc](https://github.com/Oddsworth/open-supervisor/commit/7b5d4fcd024bbab5c506319ee350b70e39842f41))
+* **engine:** promise an agent its .local/ back only when it was kept ([#155](https://github.com/Oddsworth/open-supervisor/issues/155)) ([09389c2](https://github.com/Oddsworth/open-supervisor/commit/09389c25b83501f067724382f2cfc815988aee3f)), closes [#3452](https://github.com/Oddsworth/open-supervisor/issues/3452) [#3453](https://github.com/Oddsworth/open-supervisor/issues/3453) [#152](https://github.com/Oddsworth/open-supervisor/issues/152)
+* **playbooks:** warn that the per-turn web search budget is shared by subagents ([#154](https://github.com/Oddsworth/open-supervisor/issues/154)) ([fe04aa7](https://github.com/Oddsworth/open-supervisor/commit/fe04aa726b5a94d7efa427d7c771ea8120ba6e01))
+* **tasks:** keep how a task that ends at once ended ([#161](https://github.com/Oddsworth/open-supervisor/issues/161)) ([b51df50](https://github.com/Oddsworth/open-supervisor/commit/b51df50d6d024250f9fa6b77cd8512b7785d490d)), closes [#160](https://github.com/Oddsworth/open-supervisor/issues/160)
+* **toolbelt:** run a task from the checkout's root when its command's paths only resolve there ([#171](https://github.com/Oddsworth/open-supervisor/issues/171)) ([2894dc6](https://github.com/Oddsworth/open-supervisor/commit/2894dc6b96d69743b8c3f3a8bc9d087c65f553b6))
+* **worktree:** keep a finished issue's .local/ for two weeks so a later comment gets it back ([#163](https://github.com/Oddsworth/open-supervisor/issues/163)) ([3d17132](https://github.com/Oddsworth/open-supervisor/commit/3d1713238ae44e47f23cd2376adf3b5a642af6f0)), closes [#162](https://github.com/Oddsworth/open-supervisor/issues/162)
+
 ## [1.11.0](https://github.com/alsiola/open-supervisor/compare/v1.10.0...v1.11.0) (2026-12-11)
 
 ### Features
