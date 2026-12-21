@@ -17,7 +17,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 )
 
 // PluginName is the plugin the playbooks are loaded as, and so the prefix of their skills.

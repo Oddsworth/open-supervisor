@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 )
 
 // attachBranch holds the files agents attach to comments, apart from the code: an orphan branch, so it shares

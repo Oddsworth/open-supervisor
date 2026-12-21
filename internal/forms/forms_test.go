@@ -11,8 +11,8 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
 )
 
 type fakeConn struct{ v adapter.Values }

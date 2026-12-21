@@ -11,8 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/engine"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/engine"
 )
 
 func taskCmd(f *flags) *cobra.Command {

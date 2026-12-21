@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/core"
-	hostinfo "github.com/alsiola/open-supervisor/internal/host"
-	"github.com/alsiola/open-supervisor/internal/proc"
-	"github.com/alsiola/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	hostinfo "github.com/Oddsworth/open-supervisor/internal/host"
+	"github.com/Oddsworth/open-supervisor/internal/proc"
+	"github.com/Oddsworth/open-supervisor/internal/store"
 )
 
 // TestMain lets the test binary stand in for open-supervisor as a task's wrapper: StartTask runs

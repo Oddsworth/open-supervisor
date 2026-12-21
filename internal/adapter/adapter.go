@@ -16,7 +16,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // Role is a part a connection can play.

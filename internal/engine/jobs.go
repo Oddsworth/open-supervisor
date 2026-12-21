@@ -23,12 +23,12 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/core"
-	"github.com/alsiola/open-supervisor/internal/logx"
-	"github.com/alsiola/open-supervisor/internal/proc"
-	"github.com/alsiola/open-supervisor/internal/store"
-	"github.com/alsiola/open-supervisor/internal/worktree"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/logx"
+	"github.com/Oddsworth/open-supervisor/internal/proc"
+	"github.com/Oddsworth/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/worktree"
 )
 
 // RepoFile is a project's own settings, kept in its checkout: the jobs the supervisor runs for it.

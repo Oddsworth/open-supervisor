@@ -27,15 +27,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/ambient"
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/core"
-	hostinfo "github.com/alsiola/open-supervisor/internal/host"
-	"github.com/alsiola/open-supervisor/internal/logx"
-	"github.com/alsiola/open-supervisor/internal/playbooks"
-	"github.com/alsiola/open-supervisor/internal/problems"
-	"github.com/alsiola/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/ambient"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	hostinfo "github.com/Oddsworth/open-supervisor/internal/host"
+	"github.com/Oddsworth/open-supervisor/internal/logx"
+	"github.com/Oddsworth/open-supervisor/internal/playbooks"
+	"github.com/Oddsworth/open-supervisor/internal/problems"
+	"github.com/Oddsworth/open-supervisor/internal/store"
 )
 
 // Options are how the supervisor was started.

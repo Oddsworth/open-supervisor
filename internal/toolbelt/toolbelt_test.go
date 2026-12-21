@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/core"
-	"github.com/alsiola/open-supervisor/internal/engine"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/engine"
 )
 
 func TestUpstreamIssueURL(t *testing.T) {
@@ -20,7 +20,7 @@ func TestUpstreamIssueURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Host != "github.com" || u.Path != "/alsiola/open-supervisor/issues/new" {
+	if u.Host != "github.com" || u.Path != "/Oddsworth/open-supervisor/issues/new" {
 		t.Fatalf("link: %s", u)
 	}
 	q := u.Query()

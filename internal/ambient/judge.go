@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 )
 
 // Ask is one question for the model: could Message bear on Issue?

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 var rootRe = regexp.MustCompile(`^\s*(?:query|mutation)[^{]*\{\s*(\w+)`)

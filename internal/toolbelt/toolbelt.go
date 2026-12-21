@@ -21,14 +21,14 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/core"
-	"github.com/alsiola/open-supervisor/internal/engine"
-	"github.com/alsiola/open-supervisor/internal/host"
-	"github.com/alsiola/open-supervisor/internal/problems"
-	"github.com/alsiola/open-supervisor/internal/store"
-	"github.com/alsiola/open-supervisor/internal/worktree"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/engine"
+	"github.com/Oddsworth/open-supervisor/internal/host"
+	"github.com/Oddsworth/open-supervisor/internal/problems"
+	"github.com/Oddsworth/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/worktree"
 )
 
 // session is where an agent command runs: the project bound to its connections, and the issue.
@@ -520,7 +520,7 @@ func upstreamIssueURL(title, body string) string {
 		body = strings.ToValidUTF8(body[:limit], "") + "\n\n…"
 	}
 	q := url.Values{"title": {title}, "body": {body}}
-	return "https://github.com/alsiola/open-supervisor/issues/new?" + q.Encode()
+	return "https://github.com/Oddsworth/open-supervisor/issues/new?" + q.Encode()
 }
 
 // issuePRs are the PRs that belong to the issue: from its branch, or referring to it.

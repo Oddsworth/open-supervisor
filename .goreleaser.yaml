@@ -43,7 +43,7 @@ homebrew_casks:
       owner: alsiola
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    homepage: https://github.com/alsiola/open-supervisor
+    homepage: https://github.com/Oddsworth/open-supervisor
     description: Claims issues across your repos and works each in its own coding-agent session
     # The binary isn't notarized, so the quarantine flag comes off after install. Written as postflight_steps
     # rather than through hooks, which GoReleaser renders as the `postflight` block Homebrew 7 deprecates.
@@ -59,7 +59,7 @@ homebrew_casks:
 
 nfpms:
   - package_name: open-supervisor
-    homepage: https://github.com/alsiola/open-supervisor
+    homepage: https://github.com/Oddsworth/open-supervisor
     description: Claims issues across your repos and works each in its own coding-agent session
     maintainer: alsiola
     formats: [deb, rpm, apk]

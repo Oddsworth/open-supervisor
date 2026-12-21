@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/config"
-	hostinfo "github.com/alsiola/open-supervisor/internal/host"
-	"github.com/alsiola/open-supervisor/internal/logx"
-	"github.com/alsiola/open-supervisor/internal/proc"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	hostinfo "github.com/Oddsworth/open-supervisor/internal/host"
+	"github.com/Oddsworth/open-supervisor/internal/logx"
+	"github.com/Oddsworth/open-supervisor/internal/proc"
 )
 
 // A job with priority high comes first on the host (see config.Job): while it runs, and for its leadMinutes

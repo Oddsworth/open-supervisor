@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // What an agent is doing right now, read from the tail of its session transcript: the description of its

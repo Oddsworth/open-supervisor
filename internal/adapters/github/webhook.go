@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // hookEvents are what the supervisor's hook subscribes to.

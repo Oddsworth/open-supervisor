@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/core"
-	"github.com/alsiola/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/store"
 )
 
 // A code host works out whether a PR merges lazily: right after a push the answer is often not in yet, so the

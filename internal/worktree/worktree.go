@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/host"
-	"github.com/alsiola/open-supervisor/internal/proc"
+	"github.com/Oddsworth/open-supervisor/internal/host"
+	"github.com/Oddsworth/open-supervisor/internal/proc"
 )
 
 // Spec is one issue's worktree.

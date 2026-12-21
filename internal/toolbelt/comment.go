@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // apiRetries are the pauses before each retry of an agent command's API call that failed transiently and can

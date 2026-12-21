@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 )
 
 func init() {

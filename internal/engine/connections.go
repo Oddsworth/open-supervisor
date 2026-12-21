@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
 )
 
 // Connections opens the config's connections as they are first needed, once each.

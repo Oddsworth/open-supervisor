@@ -1,11 +1,11 @@
 #!/bin/sh
 # Installs the latest open-supervisor release:
-#   curl -fsSL https://raw.githubusercontent.com/alsiola/open-supervisor/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Oddsworth/open-supervisor/main/install.sh | sh
 # Set OPEN_SUPERVISOR_VERSION=v0.1.0 for a particular one, and BIN_DIR to install somewhere other than
 # ~/.local/bin.
 set -eu
 
-repo=alsiola/open-supervisor
+repo=Oddsworth/open-supervisor
 bin_dir=${BIN_DIR:-"$HOME/.local/bin"}
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')

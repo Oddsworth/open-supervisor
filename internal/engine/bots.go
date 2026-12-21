@@ -5,7 +5,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // botCounts reports whether a bot's comment reaches the agent like a person's. A review, and a comment in a

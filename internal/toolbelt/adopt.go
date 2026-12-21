@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 )
 
 // adopt gives a PR opened outside any issue (a sweep's, a triage's, a job's) an issue to own it, so its reviews,
