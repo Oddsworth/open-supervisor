@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.12.1](https://github.com/Oddsworth/open-supervisor/compare/v1.12.0...v1.12.1) (2026-12-21)
+
+### Bug Fixes
+
+* **github:** treat an issue transferred to another repo as closed ([#178](https://github.com/Oddsworth/open-supervisor/issues/178)) ([1e0bdd2](https://github.com/Oddsworth/open-supervisor/commit/1e0bdd2d237aebfb927c11c706d248b5bc8f9f0d))
+
 ## [1.12.0](https://github.com/Oddsworth/open-supervisor/compare/v1.11.0...v1.12.0) (2026-12-21)
 
 ### Features
