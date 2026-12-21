@@ -29,7 +29,8 @@ type holdMarker struct {
 func (p *Project) latestHold(key string) (*holdMarker, error) {
 	ctx, cancel := ctxTimeout(time.Minute)
 	defer cancel()
-	issue, err := p.Tracker.Issue(ctx, key)
+	tracker, key := p.trackerFor(key)
+	issue, err := tracker.Issue(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +38,7 @@ func (p *Project) latestHold(key string) (*holdMarker, error) {
 	if h, ok := core.HoldIn(issue.Body); ok {
 		m = &holdMarker{hold: h}
 	}
-	comments, err := p.Tracker.Comments(ctx, key, time.Time{})
+	comments, err := tracker.Comments(ctx, key, time.Time{})
 	if err != nil {
 		return nil, err
 	}
@@ -184,6 +185,11 @@ func (p *Project) wakeDue() {
 		if r.State != store.Scheduled || r.RunAt == nil || r.RunAt.After(time.Now()) {
 			continue
 		}
+		if _, held := heldIssue(r.Key); held && len(r.Queue) > 0 {
+			// Its wait is over already; opening it in the project's tracker failed last time.
+			p.openHeld(r.Key)
+			continue
+		}
 		if r.Turns == 0 {
 			// Not started yet: the owner may have moved the time, or what it waits for, since it was read.
 			m, err := p.latestHold(r.Key)
@@ -269,6 +275,10 @@ func (p *Project) met(r *store.Record, c core.Cond, f core.Fact) {
 // cancelled. A held issue's next turn starts: its first, or the one it waited for. A running one hears at its
 // next turn.
 func (p *Project) endHold(key, why, by, kind string) {
+	if _, held := heldIssue(key); held {
+		p.wakeHeld(key, why, by, kind)
+		return
+	}
 	r := p.Store.Get(key)
 	if r == nil || r.State != store.Scheduled && r.RunAt == nil && len(r.Waits) == 0 {
 		return

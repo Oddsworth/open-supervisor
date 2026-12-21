@@ -206,6 +206,9 @@ func RenameConnection(cfg *config.Config, from, to string) {
 		if p.Tracker != nil && p.Tracker.Connection == from {
 			p.Tracker.Connection = to
 		}
+		if p.Scheduled != nil && p.Scheduled.Connection == from {
+			p.Scheduled.Connection = to
+		}
 	}
 	for _, src := range cfg.SourceList {
 		if src.Tracker != nil && src.Tracker.Connection == from {
@@ -238,6 +241,9 @@ func Uses(cfg *config.Config, name string) []string {
 		}
 		if p.Tracker != nil && p.Tracker.Connection == name {
 			out = append(out, p.Name+"'s tracker")
+		}
+		if p.Scheduled != nil && p.Scheduled.Connection == name {
+			out = append(out, p.Name+"'s scheduled tracker")
 		}
 	}
 	for _, src := range cfg.SourceList {
@@ -272,12 +278,14 @@ const FromSource = "@source:"
 
 // ProjectDraft is a project being added or edited.
 type ProjectDraft struct {
-	Original  string
-	Name      string
-	Root      string
-	Agent     string // "" for the default
-	Repo      string
-	Tracker   string
+	Original string
+	Name     string
+	Root     string
+	Agent    string // "" for the default
+	Repo     string
+	Tracker  string
+	// Scheduled is the connection of the tracker that holds future work; "" keeps it in Tracker.
+	Scheduled string
 	Branch    string
 	Base      string
 	Copy      string // comma-separated
@@ -291,9 +299,10 @@ type ProjectDraft struct {
 	LandPR   bool
 	Disabled bool
 
-	RepoFields    *FieldSet
-	TrackerFields *FieldSet
-	project       *config.Project
+	RepoFields      *FieldSet
+	TrackerFields   *FieldSet
+	ScheduledFields *FieldSet
+	project         *config.Project
 }
 
 // NewProjectDraft starts a draft from an existing project (nil for a new one). A new project starts in dir
@@ -327,6 +336,9 @@ func NewProjectDraft(cfg *config.Config, p *config.Project, dir string) *Project
 	}
 	if p.Repo != nil {
 		d.Repo = p.Repo.Connection
+	}
+	if p.Scheduled != nil {
+		d.Scheduled = p.Scheduled.Connection
 	}
 	if p.Tracker != nil {
 		d.Tracker = p.Tracker.Connection
@@ -453,6 +465,10 @@ func (d *ProjectDraft) BasicGroups(cfg *config.Config) []*huh.Group {
 		return out
 	}
 	trackers := conns(adapter.RoleTracker)
+	var scheduled []huh.Option[string]
+	for _, n := range cfg.ConnectionNames(adapter.RoleTracker) {
+		scheduled = append(scheduled, huh.NewOption(fmt.Sprintf("%s (%s)", n, cfg.Connections[n].Type), n))
+	}
 	for i := len(cfg.SourceList) - 1; i >= 0; i-- {
 		src := cfg.SourceList[i]
 		conn := ""
@@ -497,6 +513,9 @@ func (d *ProjectDraft) BasicGroups(cfg *config.Config) []*huh.Group {
 			huh.NewSelect[string]().Title("Agent").Options(agents...).Value(&d.Agent),
 			huh.NewSelect[string]().Title("Code host").Options(conns(adapter.RoleRepo)...).Value(&d.Repo),
 			huh.NewSelect[string]().Title("Issue tracker").Options(trackers...).Value(&d.Tracker),
+			huh.NewSelect[string]().Title("Tracker for future work").
+				Description("Issues opened to start later wait here, out of the way, and move to the issue tracker when they start. None keeps them in the issue tracker.").
+				Options(append([]huh.Option[string]{huh.NewOption("none", "")}, scheduled...)...).Value(&d.Scheduled),
 		).Title("Connections"),
 	}
 }
@@ -543,6 +562,13 @@ func (d *ProjectDraft) BindingGroups(cfg *config.Config) []*huh.Group {
 			d.TrackerFields = nil
 		}
 	}
+	d.ScheduledFields = nil
+	if c, ok := cfg.Connections[d.Scheduled]; ok {
+		if spec, ok := adapter.Lookup(c.Type); ok && len(spec.Binding[adapter.RoleTracker]) > 0 {
+			d.ScheduledFields = New(d.Scheduled, spec.Binding[adapter.RoleTracker], d.bindingValues(d.project, "scheduled"))
+			groups = append(groups, d.ScheduledFields.Groups("Future work on "+d.Scheduled)...)
+		}
+	}
 	return groups
 }
 
@@ -551,12 +577,15 @@ func (d *ProjectDraft) bindingValues(p *config.Project, which string) adapter.Va
 		return nil
 	}
 	var b *config.Binding
-	if which == "repo" {
+	switch which {
+	case "repo":
 		b = p.Repo
-	} else {
+	case "scheduled":
+		b = p.Scheduled
+	default:
 		b = p.Tracker
 	}
-	if b == nil || (which == "repo" && b.Connection != d.Repo) || (which == "tracker" && b.Connection != d.Tracker) {
+	if b == nil || (which == "repo" && b.Connection != d.Repo) || (which == "tracker" && b.Connection != d.Tracker) || (which == "scheduled" && b.Connection != d.Scheduled) {
 		return nil
 	}
 	return b.Values
@@ -681,6 +710,18 @@ func (d *ProjectDraft) Apply(cfg *config.Config) (*config.Project, error) {
 		}
 	}
 	p.Tracker = &config.Binding{Connection: d.Tracker, Values: trackerValues}
+	switch {
+	case d.Scheduled == "":
+		p.Scheduled = nil
+	case d.ScheduledFields != nil:
+		v, err := d.ScheduledFields.Apply()
+		if err != nil {
+			return nil, err
+		}
+		p.Scheduled = &config.Binding{Connection: d.Scheduled, Values: v}
+	case p.Scheduled == nil || p.Scheduled.Connection != d.Scheduled:
+		p.Scheduled = &config.Binding{Connection: d.Scheduled, Values: adapter.Values{}}
+	}
 	if d.Original != "" && name != d.Original {
 		for _, src := range cfg.SourceList {
 			for i := range src.Routes {
@@ -726,6 +767,7 @@ func splitList(s string) []string {
 // SettingsDraft is the general settings being edited.
 type SettingsDraft struct {
 	MaxTurns, MaxOpen, Reconcile, Port, MaxAttempts string
+	MaxWaitHours                                    string
 	Agent, Tunnel                                   string
 	Telemetry                                       []string
 	Claimed, Scheduled, Skip, Help, Review, Done    string
@@ -739,7 +781,7 @@ func NewSettingsDraft(cfg *config.Config) *SettingsDraft {
 	s := cfg.Settings
 	return &SettingsDraft{
 		MaxTurns: strconv.Itoa(s.MaxTurns), MaxOpen: strconv.Itoa(s.MaxOpen), Reconcile: strconv.Itoa(s.ReconcileMinutes),
-		Port: strconv.Itoa(s.Port), MaxAttempts: strconv.Itoa(s.MaxAttempts),
+		Port: strconv.Itoa(s.Port), MaxAttempts: strconv.Itoa(s.MaxAttempts), MaxWaitHours: strconv.Itoa(int(s.MaxWait().Hours())),
 		Agent: s.Agent, Tunnel: s.Tunnel, Telemetry: append([]string(nil), s.Telemetry...),
 		Claimed: s.Labels.Claimed, Scheduled: s.Labels.Scheduled, Skip: strings.Join(s.Labels.Skip, ", "),
 		Require: strings.Join(s.Labels.Require, ", "),
@@ -803,6 +845,9 @@ func (d *SettingsDraft) Groups(cfg *config.Config) []*huh.Group {
 			huh.NewInput().Title("Issues claimed at once, per project").Value(&d.MaxOpen).Validate(positive("Issues claimed")),
 			huh.NewInput().Title("Reconcile every (minutes)").Value(&d.Reconcile).Validate(positive("Reconcile")),
 			huh.NewInput().Title("Retries of a failed turn").Value(&d.MaxAttempts).Validate(positive("Retries")),
+			huh.NewInput().Title("Longest wait on a time alone (hours)").
+				Description("In a project with a tracker for future work, a live issue can't be parked further ahead than this: the agent opens the recheck there instead.").
+				Value(&d.MaxWaitHours).Validate(positive("Longest wait")),
 			huh.NewInput().Title("Webhook port").Description("Changes at the next start").Value(&d.Port).Validate(positive("Port")),
 		).Title("Limits"),
 		huh.NewGroup(conns...).Title("Connections"),
@@ -848,6 +893,9 @@ func (d *SettingsDraft) Apply(cfg *config.Config) {
 	s.ReconcileMinutes = atoi(d.Reconcile, s.ReconcileMinutes)
 	s.Port = atoi(d.Port, s.Port)
 	s.MaxAttempts = atoi(d.MaxAttempts, s.MaxAttempts)
+	if s.MaxWaitHours = atoi(d.MaxWaitHours, s.MaxWaitHours); s.MaxWaitHours == config.DefaultMaxWaitHours {
+		s.MaxWaitHours = 0
+	}
 	s.Agent = d.Agent
 	s.Tunnel = d.Tunnel
 	s.Telemetry = append([]string(nil), d.Telemetry...)

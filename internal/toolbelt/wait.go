@@ -53,6 +53,8 @@ func waitCmd(f *flags) *cobra.Command {
 				h = core.Hold{Cancel: true}
 			} else if h, err = s.holdFor(ctx, conds, all, until); err != nil {
 				return err
+			} else if err = s.notTooLong(h); err != nil {
+				return err
 			}
 			return s.postHold(ctx, cmd, h, reason)
 		},
@@ -84,6 +86,9 @@ func scheduleCmd(f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := s.notTooLong(h); err != nil {
+				return err
+			}
 			return s.postHold(ctx, cmd, h, reason)
 		},
 	}
@@ -110,6 +115,20 @@ func (s *session) postHold(ctx context.Context, cmd *cobra.Command, h core.Hold,
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "waiting for %s: %s\n", h.Describe(), url)
 	return nil
+}
+
+// notTooLong refuses to park a live issue on a time alone further ahead than settings.maxWaitHours, in a
+// project with a scheduled tracker: work that far off is opened as an issue of its own, held there, and this
+// one finishes. A condition, capped by a time or not, is waited for as long as it takes.
+func (s *session) notTooLong(h core.Hold) error {
+	limit := s.cfg.Settings.MaxWait()
+	if s.b.Scheduled == nil || len(h.Conds) > 0 || h.Until == nil || time.Until(*h.Until) <= limit {
+		return nil
+	}
+	return fmt.Errorf("won't park this issue until %s: that is more than %d hours away. "+
+		"Report where the work has got to, open the recheck as an issue of its own with "+
+		"`agent issue create --title <title> --until %s <file>` (it waits out of the way until then), and let this issue finish",
+		h.Until.UTC().Format("2006-01-02T15:04Z"), int(limit.Hours()), h.Until.UTC().Format("2006-01-02T15:04Z"))
 }
 
 // holdFor reads conditions and a time into a hold, checking each names something that exists and hasn't

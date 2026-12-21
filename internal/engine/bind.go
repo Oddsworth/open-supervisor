@@ -15,10 +15,12 @@ import (
 type Bound struct {
 	Spec *config.Project
 	// Source is where the project's issues come from: its own tracker, or a source with a route to it.
-	Source         *config.Source
-	Root           string
-	StateDir       string
-	Tracker        adapter.Tracker
+	Source   *config.Source
+	Root     string
+	StateDir string
+	Tracker  adapter.Tracker
+	// Scheduled is the tracker that holds the project's future work, nil when it keeps it in Tracker.
+	Scheduled      adapter.Tracker
 	Repo           adapter.Repo
 	Agent          adapter.Agent
 	AgentName      string
@@ -73,6 +75,10 @@ func Bind(cfg *config.Config, spec *config.Project, conns *Connections, stateDir
 	if err != nil {
 		return nil, err
 	}
+	scheduled, err := bindScheduled(spec, conns, info)
+	if err != nil {
+		return nil, err
+	}
 	tmpl := cfg.BranchFor(spec)
 	if !strings.Contains(tmpl, "{key}") {
 		return nil, fmt.Errorf("branch %q has no {key}", tmpl)
@@ -84,6 +90,7 @@ func Bind(cfg *config.Config, spec *config.Project, conns *Connections, stateDir
 		Root:           root,
 		StateDir:       filepath.Join(stateDir, "projects", spec.Name),
 		Tracker:        tracker,
+		Scheduled:      scheduled,
 		Repo:           repo,
 		Agent:          agent,
 		AgentName:      agentName,
@@ -138,6 +145,32 @@ func bindTracker(src *config.Source, conns *Connections, project *config.Project
 		return nil, fmt.Errorf("tracker: %w", err)
 	}
 	return tracker, nil
+}
+
+// bindScheduled opens the project's scheduled tracker, nil when it has none. It has to open issues and close
+// them: held issues are opened there, and closed once they move to the project's own tracker.
+func bindScheduled(spec *config.Project, conns *Connections, info adapter.ProjectInfo) (adapter.Tracker, error) {
+	if spec.Scheduled == nil {
+		return nil, nil
+	}
+	conn, err := conns.Get(spec.Scheduled.Connection)
+	if err != nil {
+		return nil, err
+	}
+	tp, ok := conn.(adapter.TrackerProvider)
+	if !ok {
+		return nil, fmt.Errorf("%s can't hold issues", spec.Scheduled.Connection)
+	}
+	t, err := tp.Tracker(spec.Scheduled.Values, adapter.ProjectInfo{Name: info.Name, Root: info.Root})
+	if err != nil {
+		return nil, fmt.Errorf("scheduled: %w", err)
+	}
+	_, opens := t.(adapter.IssueOpener)
+	_, closes := t.(adapter.IssueCloser)
+	if !opens || !closes {
+		return nil, fmt.Errorf("scheduled: %s can't open and close issues, so it can't hold the project's future work", t.Describe())
+	}
+	return t, nil
 }
 
 // BindSource opens a source's tracker on its own, for `doctor` and `route`.

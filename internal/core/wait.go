@@ -289,6 +289,11 @@ func HoldIn(body string) (Hold, bool) {
 	return found, ok
 }
 
+// StripHolds is a body with its hold markers taken out, for an issue that no longer waits on them.
+func StripHolds(body string) string {
+	return strings.TrimSpace(holdRe.ReplaceAllString(body, ""))
+}
+
 // HoldProblems says what is wrong with each hold marker in a body that can't be read in full.
 func HoldProblems(body string) []string {
 	var problems []string

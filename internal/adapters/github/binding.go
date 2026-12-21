@@ -453,6 +453,19 @@ func (t *Tracker) OpenIssue(ctx context.Context, title, body string, labels []st
 	return i.issue(t.repo), nil
 }
 
+// CloseIssue closes the issue as completed.
+func (t *Tracker) CloseIssue(ctx context.Context, key string) error {
+	if t.c.env.DryRun {
+		return nil
+	}
+	n, err := number(key)
+	if err != nil {
+		return err
+	}
+	_, err = t.c.call(ctx, true, t.repo, http.MethodPatch, t.path("/issues/%d", n), map[string]string{"state": "closed", "state_reason": "completed"}, nil)
+	return err
+}
+
 func (t *Tracker) IssueURL(key string) string {
 	return fmt.Sprintf("%s/%s/issues/%s", t.c.web, t.repo, strings.TrimPrefix(key, "#"))
 }

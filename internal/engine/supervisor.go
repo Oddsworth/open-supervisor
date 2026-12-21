@@ -1379,6 +1379,7 @@ func (s *Supervisor) openProject(cfg *config.Config, spec *config.Project, src *
 		StateDir: b.StateDir,
 		// The source's tracker, so the project and its source act on the same one.
 		Tracker:     src.Tracker,
+		Scheduled:   b.Scheduled,
 		Repo:        b.Repo,
 		Agent:       b.Agent,
 		AgentName:   b.AgentName,

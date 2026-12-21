@@ -475,8 +475,10 @@ func issueCmd(f *flags) *cobra.Command {
 				if h, err = s.holdFor(ctx, waits, all, until); err != nil {
 					return err
 				}
-				body += "\n\n" + s.b.Tracker.HoldMarker(h)
-				labels = []string{s.cfg.LabelsFor(s.b.Spec).Scheduled}
+				var in adapter.Tracker
+				in, labels = s.heldIn()
+				opener = in.(adapter.IssueOpener)
+				body += "\n\n" + in.HoldMarker(h)
 			}
 			if s.dryRun {
 				fmt.Fprintln(cmd.OutOrStdout(), "dry run: would open", title)
@@ -486,7 +488,11 @@ func issueCmd(f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), openedLine(issue, held, h))
+			line := openedLine(issue, held, h)
+			if held && s.b.Scheduled != nil {
+				line += "; it waits in " + s.b.Scheduled.Describe() + " and is opened in the project's tracker, with a new key, when it starts"
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), line)
 			return nil
 		},
 	}
@@ -498,6 +504,15 @@ func issueCmd(f *flags) *cobra.Command {
 	comment.Flags().StringVar(&editID, "edit", "", "replace the text of a comment you posted on the issue (its id or link, as issue view and issue comment print them) instead of posting a new one; it stays marked as yours")
 	cmd.AddCommand(view, comment, list, create)
 	return cmd
+}
+
+// heldIn is the tracker a held issue is opened in, with the labels it is opened with: the project's scheduled
+// tracker, out of the way of the live issues, when it has one, else its own with the scheduled label.
+func (s *session) heldIn() (adapter.Tracker, []string) {
+	if s.b.Scheduled != nil {
+		return s.b.Scheduled, nil
+	}
+	return s.b.Tracker, []string{s.cfg.LabelsFor(s.b.Spec).Scheduled}
 }
 
 // openedLine is what issue create prints: one line that starts with the new issue's key, so a script that keeps

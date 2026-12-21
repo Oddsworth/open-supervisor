@@ -191,6 +191,12 @@ type IssueOpener interface {
 	OpenIssue(ctx context.Context, title, body string, labels []string) (core.Issue, error)
 }
 
+// IssueCloser is a tracker that can close an issue: a scheduled tracker closes each held issue once it has
+// been opened in the project's own tracker.
+type IssueCloser interface {
+	CloseIssue(ctx context.Context, key string) error
+}
+
 // Attacher is a tracker or repo that can hold files for comments: one an agent uploads to link from a comment,
 // and the attachments people put in comments, which a private repository serves only to someone signed in.
 type Attacher interface {

@@ -501,6 +501,7 @@ func (e *editor) generalLines() []string {
 		f("issues per project", fmt.Sprint(s.MaxOpen)),
 		f("reconcile every", fmt.Sprintf("%d min", s.ReconcileMinutes)),
 		f("retries of a failed turn", fmt.Sprint(s.MaxAttempts)),
+		f("longest wait on a time", fmt.Sprintf("%d h", int(s.MaxWait().Hours()))),
 		f("webhook port", fmt.Sprint(s.Port)),
 		f("default agent", or(s.Agent, "none")),
 		f("tunnel", or(s.Tunnel, "none: poll only")),
@@ -557,6 +558,9 @@ func (e *editor) projectLines() []string {
 			tracker = p.Tracker.Connection
 		} else if src := e.cfg.SourceFor(p); src != nil {
 			tracker = "via " + src.Name
+		}
+		if p.Scheduled != nil {
+			tracker += " +" + p.Scheduled.Connection
 		}
 		name := p.Name
 		if p.Disabled {
