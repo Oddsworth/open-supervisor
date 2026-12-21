@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/core"
-	"github.com/alsiola/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/store"
 )
 
 // ---- holds ----------------------------------------------------------------------------------------------

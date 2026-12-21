@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 )
 
 func TestAttachStartsTheBranchThenCommits(t *testing.T) {

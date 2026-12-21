@@ -3,8 +3,8 @@ package engine
 import (
 	"testing"
 
-	"github.com/alsiola/open-supervisor/internal/config"
-	hostinfo "github.com/alsiola/open-supervisor/internal/host"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	hostinfo "github.com/Oddsworth/open-supervisor/internal/host"
 )
 
 func TestHostWatchAlertsOnCrossingOnly(t *testing.T) {

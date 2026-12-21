@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 func init() {

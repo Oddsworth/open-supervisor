@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // keepRuns is how many runs of a job are kept when the job doesn't say.

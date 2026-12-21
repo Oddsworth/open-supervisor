@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	hostinfo "github.com/alsiola/open-supervisor/internal/host"
-	"github.com/alsiola/open-supervisor/internal/logx"
-	"github.com/alsiola/open-supervisor/internal/store"
-	"github.com/alsiola/open-supervisor/internal/worktree"
+	hostinfo "github.com/Oddsworth/open-supervisor/internal/host"
+	"github.com/Oddsworth/open-supervisor/internal/logx"
+	"github.com/Oddsworth/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/worktree"
 )
 
 // BigScratch is the size over which a worktree's scratch folder (.local/) is named when the disk runs low. What

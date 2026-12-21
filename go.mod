@@ -1,4 +1,4 @@
-module github.com/alsiola/open-supervisor
+module github.com/Oddsworth/open-supervisor
 
 go 1.24.2
 

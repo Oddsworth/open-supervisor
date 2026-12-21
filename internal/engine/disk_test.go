@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/store"
-	"github.com/alsiola/open-supervisor/internal/worktree"
+	"github.com/Oddsworth/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/worktree"
 )
 
 func TestParkedWorktrees(t *testing.T) {

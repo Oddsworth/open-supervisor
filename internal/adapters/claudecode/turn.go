@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/core"
-	"github.com/alsiola/open-supervisor/internal/proc"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/proc"
 )
 
 // Turns run detached, with their output in files, so they outlive the supervisor: quitting it leaves them

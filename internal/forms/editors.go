@@ -12,8 +12,8 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
 )
 
 // The drafts below are what the wizard and the config editor both edit: the plain values behind a form, with

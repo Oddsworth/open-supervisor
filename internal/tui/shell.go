@@ -9,8 +9,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/alsiola/open-supervisor/internal/engine"
-	"github.com/alsiola/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/engine"
+	"github.com/Oddsworth/open-supervisor/internal/store"
 )
 
 // picker is a modal list over the page: ↑↓ choose, ⏎ picks, esc cancels.

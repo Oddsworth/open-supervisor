@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // flakyRepo answers CreatePR with err, and lists prs from the head branch after lists calls to PRsFor.

@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/ambient"
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/core"
-	"github.com/alsiola/open-supervisor/internal/logx"
-	"github.com/alsiola/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/ambient"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/logx"
+	"github.com/Oddsworth/open-supervisor/internal/store"
 )
 
 // Ambient sharing (settings.ambient): every comment an agent posts, on its issue or its PRs, is put to a

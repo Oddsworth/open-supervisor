@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/core"
-	"github.com/alsiola/open-supervisor/internal/logx"
-	"github.com/alsiola/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/logx"
+	"github.com/Oddsworth/open-supervisor/internal/store"
 )
 
 // hookMember is one tracker or repo that takes deliveries on a hook: a source's tracker or a project's repo.

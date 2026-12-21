@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/logx"
-	"github.com/alsiola/open-supervisor/internal/proc"
+	"github.com/Oddsworth/open-supervisor/internal/logx"
+	"github.com/Oddsworth/open-supervisor/internal/proc"
 )
 
 // shellLines is how much of a shell task's output it keeps in memory; the rest is in its log file.

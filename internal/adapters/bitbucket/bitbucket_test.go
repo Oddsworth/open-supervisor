@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 func testRepo(t *testing.T, h http.HandlerFunc) (*Repo, *httptest.Server) {

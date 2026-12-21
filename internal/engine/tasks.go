@@ -15,13 +15,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/core"
-	hostinfo "github.com/alsiola/open-supervisor/internal/host"
-	"github.com/alsiola/open-supervisor/internal/logx"
-	"github.com/alsiola/open-supervisor/internal/proc"
-	"github.com/alsiola/open-supervisor/internal/store"
-	"github.com/alsiola/open-supervisor/internal/worktree"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/core"
+	hostinfo "github.com/Oddsworth/open-supervisor/internal/host"
+	"github.com/Oddsworth/open-supervisor/internal/logx"
+	"github.com/Oddsworth/open-supervisor/internal/proc"
+	"github.com/Oddsworth/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/worktree"
 )
 
 // Task is a long command an agent started with `agent task start`: a backfill or a cache fill that runs past

@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // stateFields map each state the supervisor moves an issue to onto the binding field naming its workflow state.

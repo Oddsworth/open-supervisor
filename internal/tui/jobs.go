@@ -8,7 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/alsiola/open-supervisor/internal/engine"
+	"github.com/Oddsworth/open-supervisor/internal/engine"
 )
 
 // jobRun is a run of a project's job, shown on the detail page.

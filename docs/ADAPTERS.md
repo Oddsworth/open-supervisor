@@ -15,7 +15,7 @@ Every service open-supervisor talks to sits behind a small Go interface in [`int
 ```go
 package shortcut
 
-import "github.com/alsiola/open-supervisor/internal/adapter"
+import "github.com/Oddsworth/open-supervisor/internal/adapter"
 
 func init() {
 	adapter.Register(adapter.Spec{

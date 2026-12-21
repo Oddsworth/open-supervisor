@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/proc"
+	"github.com/Oddsworth/open-supervisor/internal/proc"
 )
 
 // TestMain lets the test binary stand in for `agent worktree remove` when a test runs it with

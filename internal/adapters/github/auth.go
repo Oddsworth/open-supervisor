@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 )
 
 // tokenSource hands out a bearer token for calls on a repo ("" for calls on no repo).

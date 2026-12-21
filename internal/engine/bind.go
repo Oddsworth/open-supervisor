@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
 )
 
 // Bound is a project's connections opened and bound to it: what both the engine and the agent toolbelt need.
@@ -174,7 +174,7 @@ func merge(base, over adapter.Values) adapter.Values {
 }
 
 // UpstreamRepo is open-supervisor's own repository, where the causes that lie in open-supervisor are filed.
-const UpstreamRepo = "https://github.com/alsiola/open-supervisor"
+const UpstreamRepo = "https://github.com/Oddsworth/open-supervisor"
 
 // IsUpstream reports whether a project's repo is open-supervisor's own.
 func IsUpstream(r adapter.Repo) bool {

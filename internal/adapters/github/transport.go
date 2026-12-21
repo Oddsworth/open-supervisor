@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 )
 
 // cacheSize is how many GET answers the transport keeps for conditional requests.

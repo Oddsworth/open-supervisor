@@ -19,11 +19,11 @@ Mix them per project: Jira issues with Bitbucket PRs in one project, GitHub for 
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/alsiola/open-supervisor/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Oddsworth/open-supervisor/main/install.sh | sh
 # or
 brew install alsiola/tap/open-supervisor
 # or
-go install github.com/alsiola/open-supervisor/cmd/open-supervisor@latest
+go install github.com/Oddsworth/open-supervisor/cmd/open-supervisor@latest
 ```
 
 There are single binaries for macOS, Linux and Windows (amd64 and arm64) on the releases page. You also need `git` and your agent's CLI (for Claude Code, `npm i -g @anthropic-ai/claude-code`, signed in).

@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/proc"
+	"github.com/Oddsworth/open-supervisor/internal/proc"
 )
 
 // killGrace is how long a process gets to stop after SIGTERM (an agent-browser daemon closes its Chrome) before

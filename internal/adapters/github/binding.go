@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // binding is the connection bound to one repository; Tracker and Repo are its two faces.

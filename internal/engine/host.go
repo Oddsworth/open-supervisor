@@ -6,9 +6,9 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/alsiola/open-supervisor/internal/config"
-	hostinfo "github.com/alsiola/open-supervisor/internal/host"
-	"github.com/alsiola/open-supervisor/internal/logx"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	hostinfo "github.com/Oddsworth/open-supervisor/internal/host"
+	"github.com/Oddsworth/open-supervisor/internal/logx"
 )
 
 // recoverAt is the share of a threshold a reading must fall back under before it counts as recovered, so one

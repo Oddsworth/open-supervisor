@@ -10,10 +10,10 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
-	"github.com/alsiola/open-supervisor/internal/config"
-	"github.com/alsiola/open-supervisor/internal/engine"
-	"github.com/alsiola/open-supervisor/internal/forms"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
+	"github.com/Oddsworth/open-supervisor/internal/engine"
+	"github.com/Oddsworth/open-supervisor/internal/forms"
 )
 
 // editor is the config editor: the general settings, the connections and the projects, edited on a copy of the

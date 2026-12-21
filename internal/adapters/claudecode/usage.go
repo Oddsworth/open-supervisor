@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/alsiola/open-supervisor/internal/core"
+	"github.com/Oddsworth/open-supervisor/internal/core"
 )
 
 // The subscription's rate-limit windows: the 5-hour and 7-day percentages /usage shows in a session, read from

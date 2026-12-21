@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alsiola/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 )
 
 func TestGlob(t *testing.T) {
