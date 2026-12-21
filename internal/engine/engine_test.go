@@ -1308,10 +1308,18 @@ func TestConflictReachesTheAgentOncePerHeads(t *testing.T) {
 }
 
 func TestConflictInABasePRIsHeldForThePRBuiltOnIt(t *testing.T) {
+	// Each PR is opened by its issue's first turn, as an agent would: one already up when the issue is claimed
+	// is found by the claim's reconcile, and its conflict comes with the first turn rather than a second.
+	var under, over string
 	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome {
 		key := strings.Fields(spec.Args)[0]
 		if key == "3" || !strings.Contains(spec.Args, "events") {
 			id := map[string]int{"3": 41, "4": 42}[key]
+			if !strings.Contains(spec.Args, "events") {
+				host.mu.Lock()
+				host.prs[id] = core.PR{ID: id, State: core.PROpen, Branch: "agent/issue-" + key, Base: "main", HeadSHA: map[string]string{"3": under, "4": over}[key], BaseSHA: "ba5e000111", Mergeable: core.MergeConflicting}
+				host.mu.Unlock()
+			}
 			return core.Outcome{OK: true, Status: &core.Status{State: core.Building, Summary: "pushed", PRs: []int{id}}}
 		}
 		return review("rebased")
@@ -1319,20 +1327,24 @@ func TestConflictInABasePRIsHeldForThePRBuiltOnIt(t *testing.T) {
 	// PR 42's branch is built on PR 41's: 41's head is in its history.
 	gitIn(t, p.Root, "commit", "-q", "--allow-empty", "-m", "init")
 	gitIn(t, p.Root, "commit", "-q", "--allow-empty", "-m", "base PR")
-	under := gitIn(t, p.Root, "rev-parse", "HEAD")
+	under = gitIn(t, p.Root, "rev-parse", "HEAD")
 	gitIn(t, p.Root, "commit", "-q", "--allow-empty", "-m", "stacked PR")
-	over := gitIn(t, p.Root, "rev-parse", "HEAD")
-	host.mu.Lock()
-	host.prs[41] = core.PR{ID: 41, State: core.PROpen, Branch: "agent/issue-3", Base: "main", HeadSHA: under, BaseSHA: "ba5e000111", Mergeable: core.MergeConflicting}
-	host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: over, BaseSHA: "ba5e000111", Mergeable: core.MergeConflicting}
-	host.mu.Unlock()
+	over = gitIn(t, p.Root, "rev-parse", "HEAD")
 	// The base PR is up before the one built on it, as it would be: started together, PR 42's conflict could be
 	// looked at before issue 3's record has PR 41's head, and nothing would be held.
+	host.mu.Lock()
 	host.issues["3"] = &core.Issue{Key: "3", Title: "Three", Open: true}
+	host.mu.Unlock()
 	p.reconcile()
+	waitFor(t, "PR #41 pushed", func() bool {
+		a := p.Store.Get("3")
+		return a != nil && a.HeadSHA == under && a.Turns >= 1
+	})
+	// The reconcile that claimed the issue may have looked before the PR was up; look again, as the next would.
+	p.checkConflict("3", "", 1)
 	waitFor(t, "PR #41 building", func() bool {
 		a := p.Store.Get("3")
-		return a != nil && a.HeadSHA == under && a.Turns == 2 && a.State == store.Building
+		return a != nil && a.Turns == 2 && a.State == store.Building
 	})
 	host.mu.Lock()
 	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
@@ -1340,7 +1352,7 @@ func TestConflictInABasePRIsHeldForThePRBuiltOnIt(t *testing.T) {
 	p.reconcile()
 	waitFor(t, "building", func() bool {
 		a, b := p.Store.Get("3"), p.Store.Get("4")
-		return b != nil && b.HeadSHA == over && a.Turns == 2 && b.State == store.Building
+		return b != nil && b.HeadSHA == over && b.Turns == 1 && a.Turns == 2 && b.State == store.Building
 	})
 	// PR 41's agent heard about its conflict; PR 42's didn't.
 	time.Sleep(100 * time.Millisecond)
