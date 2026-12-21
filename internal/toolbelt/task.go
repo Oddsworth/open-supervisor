@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
@@ -58,8 +59,14 @@ func taskCmd(f *flags) *cobra.Command {
 					dir = old.Dir
 				}
 			}
+			moved := ""
 			if dir == "" {
 				dir, _ = os.Getwd()
+				if top := checkoutRoot(dir); top != "" {
+					if path := rootPath(dir, top, command); path != "" {
+						dir, moved = top, path
+					}
+				}
 			}
 			if dir, err = filepath.Abs(dir); err != nil {
 				return err
@@ -81,6 +88,9 @@ func taskCmd(f *flags) *cobra.Command {
 			t := engine.Task{Name: name, Issue: s.key, Command: command, Dir: dir, Log: strings.TrimSuffix(file, ".json") + ".log",
 				StartedAt: at, Outcome: "running"}
 			out := cmd.OutOrStdout()
+			if moved != "" {
+				fmt.Fprintf(out, "%s is only there from the checkout's root, so the task runs from %s (give --dir to pick another)\n", moved, dir)
+			}
 			first, busy := heldBack(now, light, s.cfg.Settings.Host)
 			if first != "" {
 				t.Outcome, t.QueuedAt, t.CheckedAt, t.Busy, t.First = "queued", &at, &at, first, true
@@ -117,7 +127,7 @@ func taskCmd(f *flags) *cobra.Command {
 			return nil
 		},
 	}
-	start.Flags().StringVar(&dir, "dir", "", "where to run it (default the current directory)")
+	start.Flags().StringVar(&dir, "dir", "", "where to run it (default the current directory, or the checkout's root when a relative path in the command is only there from the root)")
 	start.Flags().BoolVar(&now, "now", false, "start it even while the host is busy: only once a person has said to go on")
 	start.Flags().BoolVar(&light, "light", false, "the command does its work elsewhere (a cloud run it hands off and follows): start it whatever the host's load")
 	var all bool
@@ -227,4 +237,36 @@ func span(d time.Duration) string {
 		unit += "s"
 	}
 	return fmt.Sprintf("%d %s", n, unit)
+}
+
+// checkoutRoot is the top of the git checkout dir is in, or "" outside one.
+func checkoutRoot(dir string) string {
+	c := exec.Command("git", "rev-parse", "--show-toplevel")
+	c.Dir = dir
+	out, err := c.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// rootPath is the first relative path in command that doesn't exist from dir but does from top,
+// a checkout's root above dir: the sign of a command written from the root while the shell sits
+// in a subfolder. It is "" when dir is the root or no argument reads that way.
+func rootPath(dir, top string, command []string) string {
+	if same(dir, top) {
+		return ""
+	}
+	for _, arg := range command {
+		if arg == "" || filepath.IsAbs(arg) || strings.HasPrefix(arg, "-") || !strings.ContainsRune(filepath.ToSlash(arg), '/') {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, arg)); err == nil {
+			return ""
+		}
+		if _, err := os.Stat(filepath.Join(top, arg)); err == nil {
+			return arg
+		}
+	}
+	return ""
 }
