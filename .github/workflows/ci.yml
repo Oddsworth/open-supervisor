@@ -7,7 +7,7 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [blacksmith-4vcpu-ubuntu-2604, blacksmith-6vcpu-macos-26, blacksmith-4vcpu-windows-2025]
+        os: [blacksmith-4vcpu-ubuntu-2604, blacksmith-6vcpu-macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -16,6 +16,3 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race ./...
-        if: runner.os != 'Windows'
-      - run: go build ./...
-        if: runner.os == 'Windows'

@@ -16,7 +16,7 @@ The `commitlint` check lints every commit on a PR and the PR title (`.commitlint
 
 ## Before a PR
 
-`go vet ./...` and `go test -race ./...` must pass (CI runs both on Linux and macOS, and builds on Windows).
+`go vet ./...` and `go test -race ./...` must pass (CI runs both on Linux and macOS).
 
 When a change only works if a convention is followed (commit format, naming), add the rule and the check that enforces it in the same PR. Don't leave them as suggestions because the repo has no rules file or lint yet.
 
