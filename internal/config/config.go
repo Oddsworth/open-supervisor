@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -78,6 +79,22 @@ type Settings struct {
 	// other's issues; off unless ambient.on is set.
 	Ambient Ambient `yaml:"ambient,omitempty"`
 	DryRun  bool    `yaml:"dryRun,omitempty"`
+	// MaxWaitHours is the furthest ahead a live issue may be parked on a time alone, in a project with a
+	// scheduled tracker: past it, the agent opens the recheck as a scheduled issue and lets its own finish.
+	// 0 is DefaultMaxWaitHours.
+	MaxWaitHours int `yaml:"maxWaitHours,omitempty"`
+}
+
+// DefaultMaxWaitHours is the furthest ahead a live issue may be parked on a time alone, unless set.
+const DefaultMaxWaitHours = 48
+
+// MaxWait is how far ahead a live issue may be parked on a time alone.
+func (s Settings) MaxWait() time.Duration {
+	h := s.MaxWaitHours
+	if h <= 0 {
+		h = DefaultMaxWaitHours
+	}
+	return time.Duration(h) * time.Hour
 }
 
 // Ambient is the coordination experiment: with On, every comment an agent posts is judged against every other
@@ -249,9 +266,13 @@ type Project struct {
 	// Tracker is where the project's issues are, when it has a tracker of its own; a project fed by one of the
 	// config's sources has none.
 	Tracker *Binding `yaml:"tracker,omitempty"`
-	Labels  *Labels  `yaml:"labels,omitempty"`
-	Branch  string   `yaml:"branch,omitempty"`
-	Git     *Git     `yaml:"git,omitempty"`
+	// Scheduled is a second tracker that holds the project's future work (an issue opened with a wait or a
+	// time), out of the way of the live issues. When what it waits for comes, the supervisor opens it in the
+	// project's own tracker and closes it here. Empty keeps held issues in the project's own tracker.
+	Scheduled *Binding `yaml:"scheduled,omitempty"`
+	Labels    *Labels  `yaml:"labels,omitempty"`
+	Branch    string   `yaml:"branch,omitempty"`
+	Git       *Git     `yaml:"git,omitempty"`
 	// BaseBranch is where new branches start and PRs go; empty asks the code host.
 	BaseBranch string            `yaml:"baseBranch,omitempty"`
 	Worktree   Worktree          `yaml:"worktree,omitempty"`
@@ -471,7 +492,7 @@ func (c *Config) fill() {
 		}
 	}
 	for _, p := range c.Projects {
-		for _, b := range []*Binding{p.Repo, p.Tracker} {
+		for _, b := range []*Binding{p.Repo, p.Tracker, p.Scheduled} {
 			if b != nil && b.Values == nil {
 				b.Values = adapter.Values{}
 			}
@@ -556,6 +577,13 @@ func (c *Config) Validate() error {
 				errs = append(errs, where+": needs a tracker connection")
 			} else {
 				role(where+" tracker", p.Tracker.Connection, adapter.RoleTracker)
+			}
+		}
+		if p.Scheduled != nil {
+			if p.Scheduled.Connection == "" {
+				errs = append(errs, where+": scheduled needs a tracker connection")
+			} else {
+				role(where+" scheduled", p.Scheduled.Connection, adapter.RoleTracker)
 			}
 		}
 		agent := p.Agent

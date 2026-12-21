@@ -307,6 +307,9 @@ func CloneProject(p *config.Project) *config.Project {
 	if p.Tracker != nil {
 		cp.Tracker = &config.Binding{Connection: p.Tracker.Connection, Values: copyValues(p.Tracker.Values)}
 	}
+	if p.Scheduled != nil {
+		cp.Scheduled = &config.Binding{Connection: p.Scheduled.Connection, Values: copyValues(p.Scheduled.Values)}
+	}
 	if p.Labels != nil {
 		l := *p.Labels
 		l.Skip = append([]string(nil), p.Labels.Skip...)

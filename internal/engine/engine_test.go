@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -39,6 +40,8 @@ type fakeHost struct {
 	// postedTo and marks are, for each comment posted, the issue it went on and the mark it carried.
 	postedTo []string
 	marks    []core.AgentMark
+	// opened are the issues OpenIssue opened.
+	opened []string
 }
 
 func newHost() *fakeHost {
@@ -160,6 +163,28 @@ func (h *fakeHost) RefFor(key string, closes bool) string {
 }
 func (h *fakeHost) HoldMarker(hold core.Hold) string {
 	return "<!-- " + hold.Spec() + " -->"
+}
+func (h *fakeHost) OpenIssue(_ context.Context, title, body string, labels []string) (core.Issue, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	key := strconv.Itoa(500 + len(h.issues))
+	i := &core.Issue{Key: key, Title: title, Body: body, Labels: labels, Open: true, URL: "https://fake/issues/" + key}
+	h.issues[key] = i
+	h.opened = append(h.opened, key)
+	return *i, nil
+}
+func (h *fakeHost) CloseIssue(_ context.Context, key string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if i := h.issues[key]; i != nil {
+		i.Open = false
+	}
+	return nil
+}
+func (h *fakeHost) openedKeys() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.opened...)
 }
 func (h *fakeHost) WebURL() string                                { return "https://fake" }
 func (h *fakeHost) DefaultBranch(context.Context) (string, error) { return "main", nil }

@@ -175,3 +175,27 @@ func TestAmbient(t *testing.T) {
 		t.Fatal("a threshold over 1 passed")
 	}
 }
+
+func TestScheduledTracker(t *testing.T) {
+	c := New("")
+	c.Settings.Agent = "claude"
+	c.Connections["claude"] = &Connection{Type: "test-agent", Values: adapter.Values{}}
+	c.Connections["gh"] = &Connection{Type: "test-host", Values: adapter.Values{"token": "env:GH_TOKEN"}}
+	p := &Project{Name: "site", Root: "~/Code/site", Repo: &Binding{Connection: "gh"}, Tracker: &Binding{Connection: "gh"},
+		Scheduled: &Binding{Connection: "gh", Values: adapter.Values{"repo": "me/site-scheduled"}}}
+	c.Projects = []*Project{p}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("a scheduled tracker on a tracker connection: %v", err)
+	}
+	p.Scheduled.Connection = "claude"
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "scheduled") {
+		t.Fatalf("a scheduled tracker on an agent: %v", err)
+	}
+	if got := c.Settings.MaxWait().Hours(); got != DefaultMaxWaitHours {
+		t.Errorf("default max wait: %v", got)
+	}
+	c.Settings.MaxWaitHours = 72
+	if got := c.Settings.MaxWait().Hours(); got != 72 {
+		t.Errorf("max wait: %v", got)
+	}
+}

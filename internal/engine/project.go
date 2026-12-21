@@ -59,11 +59,13 @@ type hub interface {
 // from what each turn reports. Its source hands it the tracker's webhooks and runs the reconcile; the
 // supervisor hands it the repo's webhooks and decides when a turn may start (one cap across every project).
 type Project struct {
-	Name      string
-	Spec      *config.Project
-	Root      string
-	StateDir  string
-	Tracker   adapter.Tracker
+	Name     string
+	Spec     *config.Project
+	Root     string
+	StateDir string
+	Tracker  adapter.Tracker
+	// Scheduled is the tracker that holds the project's future work, nil when it is kept in Tracker.
+	Scheduled adapter.Tracker
 	Repo      adapter.Repo
 	Agent     adapter.Agent
 	AgentName string
@@ -72,6 +74,8 @@ type Project struct {
 	Jobs      *Jobs
 
 	badHolds sync.Map // the unreadable hold markers already logged
+	// heldMu keeps two wakes of a scheduled-tracker issue from opening it twice.
+	heldMu sync.Mutex
 
 	// repoConn is the name of the repo's connection, for routing webhooks.
 	repoConn    string
@@ -806,6 +810,10 @@ func (p *Project) Drop(key string) {
 	}
 	p.Store.Remove(key)
 	p.logf("%s: dropped from the list", p.ref(key))
+	if _, held := heldIssue(key); held {
+		p.hub.changed()
+		return
+	}
 	go p.setStatus(key, "")
 	p.hub.changed()
 }
@@ -1565,9 +1573,13 @@ func (p *Project) reconcileHeld(ctx context.Context, issue core.Issue) {
 // and checks. openKeys are the tracker's open issues; routed is how many of them are the project's, and before
 // how many issues the project held before the reconcile claimed any.
 func (p *Project) maintain(openKeys map[string]bool, routed, before int) {
+	p.reconcileScheduled()
 	recent := time.Now().Add(-3 * 24 * time.Hour)
 	settled := time.Now().Add(-settleAfter)
 	for _, r := range p.Store.All() {
+		if _, held := heldIssue(r.Key); held {
+			continue
+		}
 		if r.State == store.Finished && r.UpdatedAt.Before(recent) {
 			continue
 		}
@@ -1908,7 +1920,10 @@ func (p *Project) TranscriptPath(key string) string {
 }
 
 // IssueURL is the issue's page on the tracker.
-func (p *Project) IssueURL(key string) string { return p.Tracker.IssueURL(key) }
+func (p *Project) IssueURL(key string) string {
+	t, k := p.trackerFor(key)
+	return t.IssueURL(k)
+}
 
 // Ref is how the issue is written: #12, PROJ-12.
 func (p *Project) Ref(key string) string { return p.ref(key) }
