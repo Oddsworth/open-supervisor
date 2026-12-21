@@ -623,6 +623,27 @@ func TestAgentCallsRetryA5xx(t *testing.T) {
 	}
 }
 
+func TestIssueTransferredElsewhereReadsAsClosed(t *testing.T) {
+	tr, _ := bound(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/octo/widgets/issues/4":
+			fmt.Fprint(w, `{"number":4,"title":"here","state":"open","repository_url":"https://api.github.com/repos/Octo/Widgets"}`)
+		case "/repos/octo/widgets/issues/9": // transferred: GitHub answers with a 301 to its new home
+			http.Redirect(w, r, "/repositories/77/issues/2", http.StatusMovedPermanently)
+		case "/repositories/77/issues/2":
+			fmt.Fprint(w, `{"number":2,"title":"moved","state":"open","repository_url":"https://api.github.com/repos/octo/scheduled"}`)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	}))
+	if i, err := tr.Issue(context.Background(), "4"); err != nil || !i.Open {
+		t.Errorf("issue in its own repo: %+v %v, want open", i, err)
+	}
+	if i, err := tr.Issue(context.Background(), "9"); err != nil || i.Open {
+		t.Errorf("transferred issue: %+v %v, want closed", i, err)
+	}
+}
+
 func TestOpenIssue(t *testing.T) {
 	var got map[string]any
 	tr, _ := bound(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -72,7 +72,9 @@ type rawIssue struct {
 	CreatedAt   time.Time        `json:"created_at"`
 	UpdatedAt   time.Time        `json:"updated_at"`
 	PullRequest *json.RawMessage `json:"pull_request"`
-	Milestone   *struct {
+	// RepositoryURL is the API URL of the repository the issue lives in.
+	RepositoryURL string `json:"repository_url"`
+	Milestone     *struct {
 		Title string `json:"title"`
 	} `json:"milestone"`
 	Assignees []user `json:"assignees"`
@@ -334,7 +336,22 @@ func (t *Tracker) Issue(ctx context.Context, key string) (core.Issue, error) {
 	if _, err := t.c.call(ctx, false, t.repo, http.MethodGet, t.path("/issues/%d", n), nil, &i); err != nil {
 		return core.Issue{}, err
 	}
-	return i.issue(t.repo), nil
+	out := i.issue(t.repo)
+	if i.movedFrom(t.repo) {
+		// GitHub redirects a transferred issue's old address to its new one, where it may well be open.
+		// It no longer lives here, so to this tracker it is closed.
+		out.Open = false
+	}
+	return out, nil
+}
+
+// movedFrom says the issue lives in another repository than repo: it was transferred out and the
+// request followed the redirect.
+func (i rawIssue) movedFrom(repo string) bool {
+	if i.RepositoryURL == "" {
+		return false
+	}
+	return !strings.HasSuffix(strings.ToLower(i.RepositoryURL), "/repos/"+strings.ToLower(repo))
 }
 
 func (t *Tracker) Comments(ctx context.Context, key string, since time.Time) ([]core.Comment, error) {
