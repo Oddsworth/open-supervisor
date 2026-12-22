@@ -76,6 +76,9 @@ type Project struct {
 	badHolds sync.Map // the unreadable hold markers already logged
 	// heldMu keeps two wakes of a scheduled-tracker issue from opening it twice.
 	heldMu sync.Mutex
+	// watchMu keeps a webhook and the reconcile from bringing the scheduled tracker's issues up to date at once.
+	// It is taken before heldMu.
+	watchMu sync.Mutex
 
 	// repoConn is the name of the repo's connection, for routing webhooks.
 	repoConn    string
@@ -309,6 +312,8 @@ func (p *Project) onSignal(s core.Signal) {
 			p.Store.Update(r.Key, func(x *store.Record) { x.IssueClosedReported = true })
 			p.enqueue(r.Key, core.Event{Type: core.EvIssue, Action: "closed", At: time.Now().UTC()})
 		}
+	case core.SigIssueMoved:
+		p.issueMoved(s.Key, s.Issue)
 	case core.SigIssueComment:
 		if s.Comment == nil {
 			return

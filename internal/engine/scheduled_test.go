@@ -2,12 +2,15 @@ package engine
 
 import (
 	"context"
+	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Oddsworth/open-supervisor/internal/adapter"
+	"github.com/Oddsworth/open-supervisor/internal/config"
 	"github.com/Oddsworth/open-supervisor/internal/core"
 	"github.com/Oddsworth/open-supervisor/internal/store"
 )
@@ -294,4 +297,127 @@ func TestIssueClosedAfterATransfer(t *testing.T) {
 	if got, err := IssueClosed(ctx, tracker, nil, "1"); err != nil || got {
 		t.Errorf("with no scheduled tracker: %v %v, want open", got, err)
 	}
+}
+
+func TestTransferWebhookMovesAHeldIssueAtOnce(t *testing.T) {
+	for _, c := range []struct {
+		name, body string
+		told       bool // the delivery says where it went
+		openedSeen bool // the scheduled tracker's own webhook came first, before the old key could be followed
+	}{
+		{"no marker", "No marker.", true, false},
+		{"a marker", "<!-- runAt: 2099-06-10T09:00Z -->", true, false},
+		{"delivery without the new issue", "No marker.", false, false},
+		{"opened there first", "No marker.", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome { return review("ok") })
+			sched := withScheduled(p)
+			until := time.Date(2099, 6, 10, 9, 0, 0, 0, time.UTC)
+			p.Store.Create("30", "Later", "https://fake/issues/30", "s")
+			p.Store.Update("30", func(r *store.Record) { r.State = store.Scheduled; r.RunAt = &until })
+			moved := core.Issue{Key: "46", Title: "Later", URL: "https://sched/issues/46", Body: c.body}
+			there := moved
+			there.Open = true
+			sched.issues["46"] = &there
+			if c.openedSeen {
+				p.onScheduledSignal(core.Signal{Type: core.SigIssueChanged, Key: "46"})
+			}
+			host.issues["30"] = &moved
+			sig := core.Signal{Type: core.SigIssueMoved, Key: "30"}
+			if c.told {
+				sig.Issue = &there
+			}
+			p.source().onSignal(sig)
+			if p.Store.Get("30") != nil {
+				t.Error("the old record stayed")
+			}
+			if r := p.Store.Get("scheduled#46"); r == nil || r.State != store.Scheduled || r.RunAt == nil || !r.RunAt.Equal(until) {
+				t.Fatalf("hold: %+v", r)
+			}
+			posted := sched.comments_()
+			if strings.Contains(c.body, "runAt") {
+				if len(posted) != 0 {
+					t.Errorf("posted: %q", posted)
+				}
+			} else if len(posted) == 0 || !strings.Contains(posted[len(posted)-1], "<!-- runAt: 2099-06-10T09:00Z -->") {
+				t.Errorf("the marker wasn't written back: %q", posted)
+			}
+			if len(host.openedKeys()) != 0 || len(agent.turns()) != 0 {
+				t.Error("it started early")
+			}
+		})
+	}
+}
+
+func TestTransferElsewhereDropsAHeldIssueAndTellsAWorkingAgent(t *testing.T) {
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome { return review("ok") })
+	until := time.Date(2099, 6, 10, 9, 0, 0, 0, time.UTC)
+	p.Store.Create("30", "Later", "https://fake/issues/30", "s")
+	p.Store.Update("30", func(r *store.Record) { r.State = store.Scheduled; r.RunAt = &until })
+	host.issues["31"] = &core.Issue{Key: "31", Title: "Now", Open: true}
+	p.reconcile()
+	waitFor(t, "worked", func() bool { return state(p, "31") == store.Review })
+	for _, key := range []string{"30", "31"} {
+		p.source().onSignal(core.Signal{Type: core.SigIssueMoved, Key: key, Issue: &core.Issue{Key: "9", URL: "https://other/issues/9", Open: true}})
+	}
+	if p.Store.Get("30") != nil {
+		t.Error("the held record stayed")
+	}
+	if r := p.Store.Get("31"); r == nil || !r.IssueClosedReported {
+		t.Errorf("the agent wasn't told: %+v", r)
+	}
+}
+
+func TestScheduledTrackersWebhookKeepsItsHolds(t *testing.T) {
+	s, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome { return review("ok") })
+	sched := withScheduled(p)
+	hooked := &hookedHost{fakeHost: sched, target: "svc:later"}
+	p.Scheduled = hooked
+	p.Spec.Scheduled = &config.Binding{Connection: "later"}
+	p.Jobs.SetSpecs([]config.Job{{Name: "deploy", Command: []string{"true"}, On: &config.JobTrigger{Events: []string{"push"}}}})
+	hooks := buildHooks(s.Sources(), s.Projects())
+	path := p.Name + "/later"
+	if len(hooks[path]) != 1 || hooks[path][0].target != "svc:later" || hooks[path][0].path != path {
+		t.Fatalf("hooks: %+v", hooks)
+	}
+	if len(hooks[path][0].jobProjects()) != 0 || slices.Contains(hooked.events, "push") {
+		t.Fatal("the project's jobs run on the scheduled tracker's events")
+	}
+	send := func(sigs ...core.Signal) {
+		t.Helper()
+		hooked.sigs = sigs
+		if !s.deliver(hooks[path], http.Header{}, []byte("{}")) {
+			t.Fatal("not taken")
+		}
+	}
+	set := func(change func(i *core.Issue)) {
+		sched.mu.Lock()
+		defer sched.mu.Unlock()
+		change(sched.issues["20"])
+	}
+	year := func(y int) func() bool {
+		return func() bool {
+			r := p.Store.Get("scheduled#20")
+			return r != nil && r.RunAt != nil && r.RunAt.Year() == y
+		}
+	}
+	sched.issues["20"] = &core.Issue{Key: "20", Title: "Later", Open: true, Body: "<!-- runAt: 2098-01-01T00:00Z -->"}
+	send(core.Signal{Type: core.SigIssueChanged, Key: "20"})
+	waitFor(t, "held", year(2098))
+
+	c := core.Comment{ID: "c9", Kind: core.OnIssue, Author: "alex", Body: "<!-- runAt: 2099-06-01T00:00Z -->", At: time.Now()}
+	sched.mu.Lock()
+	sched.comments["20"] = []core.Comment{c}
+	sched.mu.Unlock()
+	send(core.Signal{Type: core.SigIssueComment, Key: "20", Comment: &c})
+	waitFor(t, "moved", year(2099))
+
+	set(func(i *core.Issue) { i.Open = false })
+	send(core.Signal{Type: core.SigIssueClosed, Key: "20"})
+	waitFor(t, "dropped", func() bool { return p.Store.Get("scheduled#20") == nil })
+
+	set(func(i *core.Issue) { i.Open = true; i.Labels = []string{StartNowLabel} })
+	send(core.Signal{Type: core.SigIssueReopened, Key: "20"})
+	waitFor(t, "started", func() bool { return len(host.openedKeys()) == 1 && len(agent.turns()) == 1 })
 }
