@@ -631,16 +631,18 @@ func TestIssueTransferredElsewhereReadsAsClosed(t *testing.T) {
 		case "/repos/octo/widgets/issues/9": // transferred: GitHub answers with a 301 to its new home
 			http.Redirect(w, r, "/repositories/77/issues/2", http.StatusMovedPermanently)
 		case "/repositories/77/issues/2":
-			fmt.Fprint(w, `{"number":2,"title":"moved","state":"open","repository_url":"https://api.github.com/repos/octo/scheduled"}`)
+			fmt.Fprint(w, `{"number":2,"title":"moved","state":"open","html_url":"https://github.com/octo/scheduled/issues/2","repository_url":"https://api.github.com/repos/octo/scheduled"}`)
 		default:
 			t.Errorf("unexpected %s", r.URL.Path)
 		}
 	}))
-	if i, err := tr.Issue(context.Background(), "4"); err != nil || !i.Open {
+	if i, err := tr.Issue(context.Background(), "4"); err != nil || !i.Open || i.Moved != nil {
 		t.Errorf("issue in its own repo: %+v %v, want open", i, err)
 	}
 	if i, err := tr.Issue(context.Background(), "9"); err != nil || i.Open {
 		t.Errorf("transferred issue: %+v %v, want closed", i, err)
+	} else if i.Moved == nil || *i.Moved != (core.Moved{Key: "2", URL: "https://github.com/octo/scheduled/issues/2", Open: true}) {
+		t.Errorf("transferred issue went to %+v", i.Moved)
 	}
 }
 

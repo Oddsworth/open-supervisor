@@ -230,7 +230,14 @@ func (s *session) checkCond(ctx context.Context, c core.Cond) error {
 			return fmt.Errorf("%s: couldn't read issue %s: %w", c, c.Ref, err)
 		}
 		if !issue.Open && c.On == "closed" {
-			return alreadyMet(fmt.Sprintf("issue %s is already closed", c.Ref))
+			// One transferred elsewhere isn't open here either, but its work may be still to come.
+			closed, err := engine.IssueClosed(ctx, b.Tracker, b.Scheduled, c.Ref)
+			if err != nil {
+				return fmt.Errorf("%s: couldn't read issue %s: %w", c, c.Ref, err)
+			}
+			if closed {
+				return alreadyMet(fmt.Sprintf("issue %s is already closed", c.Ref))
+			}
 		}
 	case core.CondJob:
 		names := engine.JobNames(b.Spec)

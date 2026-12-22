@@ -21,6 +21,16 @@ func (t stubTracker) Issue(_ context.Context, key string) (core.Issue, error) {
 	return t.issues[key], nil
 }
 
+func (t stubTracker) IssueURL(key string) string { return "https://stub/issues/" + key }
+
+func TestWaitOnATransferredIssueIsNotAlreadyMet(t *testing.T) {
+	tr := stubTracker{issues: map[string]core.Issue{"1": {Key: "1", Moved: &core.Moved{Key: "4", URL: "https://sched/issues/4", Open: true}}}}
+	s := &session{b: &engine.Bound{Spec: &config.Project{Name: "web"}, Tracker: tr}, cfg: config.New("")}
+	if h, err := s.holdFor(context.Background(), []string{"issue:1"}, false, ""); err != nil || len(h.Conds) != 1 {
+		t.Errorf("got %+v %v, want a wait on #1", h, err)
+	}
+}
+
 func TestHoldForAllLeavesOutWhatHasHappened(t *testing.T) {
 	tr := stubTracker{issues: map[string]core.Issue{"1": {Key: "1", Open: false}, "2": {Key: "2", Open: true}, "3": {Key: "3", Open: false}}}
 	s := &session{b: &engine.Bound{Spec: &config.Project{Name: "web"}, Tracker: tr}, cfg: config.New("")}

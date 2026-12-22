@@ -339,7 +339,8 @@ func (t *Tracker) Issue(ctx context.Context, key string) (core.Issue, error) {
 	out := i.issue(t.repo)
 	if i.movedFrom(t.repo) {
 		// GitHub redirects a transferred issue's old address to its new one, where it may well be open.
-		// It no longer lives here, so to this tracker it is closed.
+		// It no longer lives here, so to this tracker it is closed; Moved says where it went.
+		out.Moved = &core.Moved{Key: out.Key, URL: out.URL, Open: out.Open}
 		out.Open = false
 	}
 	return out, nil

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 	"github.com/Oddsworth/open-supervisor/internal/core"
 	"github.com/Oddsworth/open-supervisor/internal/store"
 )
@@ -363,7 +364,11 @@ func (p *Project) poll(ctx context.Context, r *store.Record, c core.Cond) (core.
 	case core.CondIssue:
 		f.On = c.On
 		if c.On == "closed" {
-			return f, owner.closed(ctx, c.Ref)
+			closed, err := IssueClosed(ctx, owner.Tracker, owner.Scheduled, c.Ref)
+			if err != nil {
+				p.callFailed(err, "%s: couldn't read %s, which it waits on", p.ref(r.Key), p.ref(c.Ref))
+			}
+			return f, closed
 		}
 		o := owner.Store.Get(c.Ref)
 		return f, o != nil && o.LastTurn != nil && after(o.LastTurn.EndedAt) && string(o.State) == c.On
@@ -380,4 +385,49 @@ func (p *Project) poll(ctx context.Context, r *store.Record, c core.Cond) (core.
 		return f, true
 	}
 	return f, false
+}
+
+// maxMoves bounds how many times IssueClosed follows an issue from one tracker to the other.
+const maxMoves = 10
+
+// IssueClosed reports whether an issue of a project has closed, as a wait means it: its work is over, wherever
+// it is now. An issue transferred to the scheduled tracker (nil when the project has none) is followed there,
+// then to the issue opened for it in the project's own tracker once its hold is over. One transferred to a
+// repository the project doesn't use counts as closed when it is closed there.
+func IssueClosed(ctx context.Context, tracker, scheduled adapter.Tracker, key string) (bool, error) {
+	in, held := tracker, false // held: in is the scheduled tracker
+	for range maxMoves {
+		issue, err := in.Issue(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		if m := issue.Moved; m != nil {
+			switch {
+			case strings.EqualFold(m.URL, tracker.IssueURL(m.Key)):
+				in, held = tracker, false
+			case scheduled != nil && strings.EqualFold(m.URL, scheduled.IssueURL(m.Key)):
+				in, held = scheduled, true
+			default:
+				return !m.Open, nil
+			}
+			key = m.Key
+			continue
+		}
+		if issue.Open {
+			return false, nil
+		}
+		if !held {
+			return true, nil
+		}
+		comments, err := in.Comments(ctx, key, time.Time{})
+		if err != nil {
+			return false, err
+		}
+		opened := openedAs(comments)
+		if opened == "" {
+			return true, nil // closed before it started
+		}
+		in, held, key = tracker, false, opened
+	}
+	return false, fmt.Errorf("it has moved more than %d times", maxMoves)
 }
