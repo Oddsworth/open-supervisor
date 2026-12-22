@@ -15,6 +15,7 @@ import (
 // withScheduled gives the project a scheduled tracker of its own.
 func withScheduled(p *Project) *fakeHost {
 	sched := newHost()
+	sched.web = "https://sched"
 	p.Scheduled = sched
 	return sched
 }
@@ -221,5 +222,76 @@ func TestScheduledIssueWithNoHoldStaysHeldUntilToldOtherwise(t *testing.T) {
 	}
 	if n := len(host.openedKeys()); n != 1 {
 		t.Fatalf("opened %d, want the cancelled one", n)
+	}
+}
+
+func TestWaitForAnIssueToCloseFollowsItsTransfer(t *testing.T) {
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome { return review("ok") })
+	sched := withScheduled(p)
+	set := func(h *fakeHost, i core.Issue) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.issues[i.Key] = &i
+	}
+	// #60 was transferred: here it reads as closed, and it is open and held in the scheduled tracker.
+	set(host, core.Issue{Key: "60", Moved: &core.Moved{Key: "41", URL: "https://sched/issues/41", Open: true}})
+	set(sched, core.Issue{Key: "41", Title: "Wave 1", Open: true})
+	p.Store.Create("61", "Wave 2", "https://fake/issues/61", "s")
+	since := time.Now()
+	p.Store.Update("61", func(r *store.Record) {
+		r.State, r.WaitSince = store.Scheduled, &since
+		r.Waits = []core.Cond{{Kind: core.CondIssue, Ref: "60", On: "closed"}}
+	})
+	stillWaits := func(when string) {
+		t.Helper()
+		p.checkWaits("61")
+		if r := p.Store.Get("61"); r.State != store.Scheduled || len(r.Waits) != 1 {
+			t.Fatalf("%s, the wait ended: %+v", when, r)
+		}
+	}
+	stillWaits("held in the scheduled tracker")
+	// Its hold is over: it is opened here as #70, and the held issue closes.
+	set(host, core.Issue{Key: "70", Title: "Wave 1", Open: true})
+	sched.mu.Lock()
+	sched.issues["41"].Open = false
+	sched.comments["41"] = []core.Comment{{ID: "c1", Kind: core.OnIssue, Body: "Opened.\n\n<!-- openedAs: 70 -->", At: time.Now()}}
+	sched.mu.Unlock()
+	stillWaits("opened here again")
+	set(host, core.Issue{Key: "70", Title: "Wave 1"})
+	p.checkWaits("61")
+	if r := p.Store.Get("61"); len(r.Waits) != 0 {
+		t.Fatalf("the wait outlived the issue: %+v", r)
+	}
+}
+
+func TestIssueClosedAfterATransfer(t *testing.T) {
+	tracker, sched := newHost(), newHost()
+	sched.web = "https://sched"
+	ctx := context.Background()
+	moved := func(key, url string, open bool) *core.Issue {
+		return &core.Issue{Key: "1", Moved: &core.Moved{Key: key, URL: url, Open: open}}
+	}
+	sched.issues["41"] = &core.Issue{Key: "41"}                    // closed before it started
+	sched.issues["42"] = moved("7", "https://fake/issues/7", true) // transferred back
+	tracker.issues["7"] = &core.Issue{Key: "7", Open: true}
+	for name, c := range map[string]struct {
+		issue *core.Issue
+		want  bool
+	}{
+		"never moved, closed":         {&core.Issue{Key: "1"}, true},
+		"never moved, open":           {&core.Issue{Key: "1", Open: true}, false},
+		"dropped while held":          {moved("41", "https://sched/issues/41", false), true},
+		"transferred there and back":  {moved("42", "https://sched/issues/42", true), false},
+		"open in an unrelated repo":   {moved("3", "https://other/issues/3", true), false},
+		"closed in an unrelated repo": {moved("3", "https://other/issues/3", false), true},
+	} {
+		tracker.issues["1"] = c.issue
+		if got, err := IssueClosed(ctx, tracker, sched, "1"); err != nil || got != c.want {
+			t.Errorf("%s: %v %v, want %v", name, got, err, c.want)
+		}
+	}
+	tracker.issues["1"] = moved("41", "https://sched/issues/41", true)
+	if got, err := IssueClosed(ctx, tracker, nil, "1"); err != nil || got {
+		t.Errorf("with no scheduled tracker: %v %v, want open", got, err)
 	}
 }

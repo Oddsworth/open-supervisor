@@ -28,6 +28,16 @@ type Issue struct {
 	// "components", "assignee", a custom field. Each adapter documents the names it fills; a value the issue
 	// lacks is absent, never an empty string.
 	Attrs map[string][]string `json:"attrs,omitempty"`
+	// Moved is where the issue lives now, when it was transferred out of the tracker it was read from. It isn't
+	// open there any more, so Open is false, but that doesn't mean its work is over.
+	Moved *Moved `json:"moved,omitempty"`
+}
+
+// Moved is an issue's new home after a transfer.
+type Moved struct {
+	Key  string `json:"key"` // its key in the tracker it is in now
+	URL  string `json:"url"`
+	Open bool   `json:"open"`
 }
 
 // Attr is a property's values by name: "labels", "key", "title" and "author" from the issue itself, anything

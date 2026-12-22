@@ -42,6 +42,8 @@ type fakeHost struct {
 	marks    []core.AgentMark
 	// opened are the issues OpenIssue opened.
 	opened []string
+	// web is where its issues' pages are, https://fake when empty.
+	web string
 }
 
 func newHost() *fakeHost {
@@ -145,7 +147,12 @@ func (h *fakeHost) comments_() []string {
 	defer h.mu.Unlock()
 	return append([]string(nil), h.posted...)
 }
-func (h *fakeHost) IssueURL(key string) string { return "https://fake/issues/" + key }
+func (h *fakeHost) IssueURL(key string) string {
+	if h.web != "" {
+		return h.web + "/issues/" + key
+	}
+	return "https://fake/issues/" + key
+}
 func (h *fakeHost) RefsIn(text string) []string {
 	var out []string
 	for _, f := range strings.Fields(text) {

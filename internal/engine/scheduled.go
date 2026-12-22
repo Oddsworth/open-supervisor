@@ -46,6 +46,18 @@ func (p *Project) trackerFor(key string) (adapter.Tracker, string) {
 // never opened twice.
 var openedAsRe = regexp.MustCompile(`<!--\s*openedAs:\s*(\S+)\s*-->`)
 
+// openedAs is the key a held issue was opened under in the project's tracker, from its comments; "" when it
+// hasn't been.
+func openedAs(comments []core.Comment) string {
+	key := ""
+	for _, c := range comments {
+		if m := openedAsRe.FindStringSubmatch(c.Body); m != nil {
+			key = m[1]
+		}
+	}
+	return key
+}
+
 // reconcileScheduled reads the scheduled tracker's open issues: it holds each new one, moves one whose hold
 // marker changed, wakes one labelled start-now and drops the hold of one closed by hand.
 func (p *Project) reconcileScheduled() {
@@ -268,12 +280,7 @@ func (p *Project) openHeld(key string) {
 		p.callFailed(err, "%s: couldn't read its comments", p.ref(key))
 		return
 	}
-	opened := ""
-	for _, c := range comments {
-		if m := openedAsRe.FindStringSubmatch(c.Body); m != nil {
-			opened = m[1]
-		}
-	}
+	opened := openedAs(comments)
 	if !held.Open && opened == "" {
 		p.Store.Remove(key)
 		p.logf("%s: closed before it started; its hold is dropped", p.ref(key))
