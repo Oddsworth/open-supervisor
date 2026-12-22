@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -127,4 +128,98 @@ func TestCommentMovesAScheduledIssuesHold(t *testing.T) {
 		r := p.Store.Get("scheduled#16")
 		return r != nil && r.RunAt != nil && r.RunAt.Year() == 2099
 	})
+}
+
+// readsPosts puts what was posted on a held issue among its comments, as the tracker would.
+func readsPosts(h *fakeHost, key string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.comments[key] = nil
+	for i, body := range h.posted {
+		if h.postedTo[i] == key {
+			mark := h.marks[i]
+			h.comments[key] = append(h.comments[key], core.Comment{ID: "p" + strconv.Itoa(i), Kind: core.OnIssue, Body: body, Agent: &mark, At: time.Now()})
+		}
+	}
+}
+
+func TestTransferredIssueWithoutAMarkerKeepsItsOldHold(t *testing.T) {
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome { return review("ok") })
+	sched := withScheduled(p)
+	until := time.Date(2099, 6, 10, 9, 0, 0, 0, time.UTC)
+	for key, at := range map[string]time.Time{"30": until, "31": until.AddDate(1, 0, 0)} {
+		p.Store.Create(key, "Later", "https://fake/issues/"+key, "s")
+		p.Store.Update(key, func(r *store.Record) { r.State = store.Scheduled; r.RunAt = &at })
+	}
+	// #30 has moved: its old key reads as closed, at its new address.
+	host.issues["30"] = &core.Issue{Key: "46", Title: "Later", URL: "https://sched/issues/46"}
+	host.issues["31"] = &core.Issue{Key: "31", Title: "Later", Open: true, URL: "https://fake/issues/31"}
+	sched.issues["46"] = &core.Issue{Key: "46", Title: "Later", Open: true, URL: "https://sched/issues/46", Body: "No marker."}
+	p.reconcileScheduled()
+	check := func() {
+		t.Helper()
+		if r := p.Store.Get("scheduled#46"); r == nil || r.State != store.Scheduled || r.RunAt == nil || !r.RunAt.Equal(until) {
+			t.Fatalf("hold: %+v", r)
+		}
+		if len(host.openedKeys()) != 0 {
+			t.Fatal("it started early")
+		}
+		if posted := sched.comments_(); len(posted) != 1 || !strings.Contains(posted[0], "<!-- runAt: 2099-06-10T09:00Z -->") {
+			t.Fatalf("posted: %q", posted)
+		}
+	}
+	check()
+	// With the old record gone, the marker written back holds it.
+	p.Store.Remove("30")
+	readsPosts(sched, "46")
+	p.reconcileScheduled()
+	check()
+}
+
+func TestScheduledIssueKeepsItsHoldWhenTheMarkerIsEditedOut(t *testing.T) {
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome { return review("ok") })
+	sched := withScheduled(p)
+	host.prs[80] = core.PR{ID: 80, State: core.PROpen}
+	sched.issues["17"] = &core.Issue{Key: "17", Title: "Later", Open: true, Body: "<!-- waitFor: pr:80:merged; until 2099-01-01T00:00Z -->"}
+	p.reconcileScheduled()
+	sched.issues["17"].Body = "Rewritten."
+	p.reconcileScheduled()
+	if r := p.Store.Get("scheduled#17"); r == nil || len(r.Waits) != 1 || r.RunAt == nil {
+		t.Fatalf("hold: %+v", r)
+	}
+	if posted := sched.comments_(); len(posted) != 1 || !strings.Contains(posted[0], "<!-- waitFor: pr:80:merged; until 2099-01-01T00:00Z -->") {
+		t.Fatalf("posted: %q", posted)
+	}
+	if len(host.openedKeys()) != 0 {
+		t.Fatal("it started early")
+	}
+}
+
+func TestScheduledIssueWithNoHoldStaysHeldUntilToldOtherwise(t *testing.T) {
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome { return review("ok") })
+	sched := withScheduled(p)
+	for _, key := range []string{"18", "19"} {
+		sched.issues[key] = &core.Issue{Key: key, Title: "Later", Open: true, URL: "https://sched/issues/" + key, Body: "No marker."}
+	}
+	p.reconcileScheduled()
+	readsPosts(sched, "18") // the question itself must not read as a hold
+	readsPosts(sched, "19")
+	p.reconcileScheduled()
+	p.wakeDue()
+	if len(host.openedKeys()) != 0 {
+		t.Fatal("it started with nothing to say when")
+	}
+	if posted := sched.comments_(); len(posted) != 2 || !strings.Contains(posted[0], StartNowLabel) {
+		t.Fatalf("posted: %q", posted)
+	}
+	// A marker holds it, and a cancelled hold starts it.
+	sched.comments["18"] = append(sched.comments["18"], core.Comment{ID: "c1", Kind: core.OnIssue, Body: "<!-- runAt: 2099-01-01T00:00Z -->", At: time.Now()})
+	sched.comments["19"] = append(sched.comments["19"], core.Comment{ID: "c2", Kind: core.OnIssue, Body: "<!-- waitFor: cancel -->", At: time.Now()})
+	p.reconcileScheduled()
+	if r := p.Store.Get("scheduled#18"); r == nil || r.RunAt == nil || r.RunAt.Year() != 2099 {
+		t.Fatalf("hold: %+v", r)
+	}
+	if n := len(host.openedKeys()); n != 1 {
+		t.Fatalf("opened %d, want the cancelled one", n)
+	}
 }

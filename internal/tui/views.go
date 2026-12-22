@@ -188,6 +188,8 @@ func (m *model) info(rw row) string {
 			s += " · " + summary
 		}
 		return s
+	case r.State == store.Scheduled && r.Turns == 0:
+		return stateStyle(store.Scheduled).Render("nothing says what it waits for")
 	case r.State == store.Failed:
 		e := "failed"
 		if r.LastTurn != nil && r.LastTurn.Error != "" {

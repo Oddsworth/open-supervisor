@@ -19,7 +19,8 @@ import (
 // against the project. When what it waits for comes, the issue is opened in the project's own tracker, with a
 // link back and the comments left on it while it waited, and claimed with the usual note; the held issue is
 // closed with a link to the new one. Closing a held issue drops its hold, the start-now label wakes it at once
-// and a comment with a new hold marker moves it.
+// and a comment with a new hold marker moves it. An issue there with no marker never starts by itself: it keeps
+// the hold the supervisor remembers for it, or stays held until someone says what for.
 
 // heldPrefix starts the keys of the records for the scheduled tracker's issues, so they can't clash with the
 // project's own.
@@ -97,9 +98,23 @@ func (p *Project) watchHeld(issue core.Issue) {
 		p.callFailed(err, "%s: couldn't read its hold", p.ref(key))
 		return
 	}
-	if m == nil || !waiting(m.hold) {
+	if m == nil {
+		// No marker isn't "nothing to wait for": an edit of the body, or a transfer after one, may have lost it.
+		if m = p.lostHold(key, issue); m == nil {
+			p.askForHold(key)
+			return
+		}
+		if waiting(m.hold) {
+			p.restoreHold(key, m.hold)
+			if len(m.hold.Conds) > 0 {
+				p.checkWaits(key)
+			}
+			return
+		}
+	}
+	if !waiting(m.hold) {
 		why := "This issue was held in the scheduled tracker with nothing left to wait for, so it starts now."
-		if m != nil && m.hold.Until != nil {
+		if m.hold.Until != nil {
 			why = fmt.Sprintf("This issue was scheduled to start at %s, and that time has come.", m.hold.Until.UTC().Format(time.RFC3339))
 		}
 		p.endHold(key, why, "time", "")
@@ -118,6 +133,85 @@ func (p *Project) watchHeld(issue core.Issue) {
 	if len(m.hold.Conds) > 0 {
 		p.checkWaits(key)
 	}
+}
+
+// recordHold is the hold on a record; ok is false when it has none.
+func recordHold(r *store.Record) (core.Hold, bool) {
+	return core.Hold{Conds: r.Waits, All: r.WaitAll, Until: r.RunAt}, r.RunAt != nil || len(r.Waits) > 0
+}
+
+// lostHold is what the supervisor remembers of the hold of a scheduled-tracker issue that has no marker: its own
+// record's, or, for an issue transferred here from the project's tracker, that of its record there. That record
+// is still held when this runs, as the reconcile reads the scheduled tracker before it forgets the issues that
+// left the project's. It is nil when nothing is remembered.
+func (p *Project) lostHold(key string, issue core.Issue) *holdMarker {
+	r := p.Store.Get(key)
+	if r == nil {
+		return nil
+	}
+	if h, ok := recordHold(r); ok {
+		return &holdMarker{hold: h}
+	}
+	if r.HoldAsked || issue.URL == "" {
+		return nil
+	}
+	ctx, cancel := ctxTimeout(2 * time.Minute)
+	defer cancel()
+	for _, old := range p.Store.All() {
+		h, ok := recordHold(old)
+		if _, here := heldIssue(old.Key); here || !ok || old.State != store.Scheduled {
+			continue
+		}
+		// The tracker follows a transferred issue's old key to where it is now.
+		was, err := p.Tracker.Issue(ctx, old.Key)
+		if err != nil {
+			p.callFailed(err, "%s: couldn't read whether it became %s", p.ref(old.Key), p.ref(key))
+			continue
+		}
+		if !was.Open && strings.EqualFold(was.URL, issue.URL) {
+			p.logf("%s: transferred from %s, whose hold it keeps", p.ref(key), p.ref(old.Key))
+			return &holdMarker{hold: h}
+		}
+	}
+	return nil
+}
+
+// restoreHold holds an issue in the scheduled tracker for a hold it has no marker for, and writes the marker back
+// on it as a comment. If that fails, the record keeps the hold and the next reconcile writes it again.
+func (p *Project) restoreHold(key string, h core.Hold) {
+	if r := p.Store.Get(key); r != nil && r.WaitSince == nil {
+		p.Store.Update(key, func(x *store.Record) { setHold(x, h, "") })
+		p.warnUnknown(h)
+		p.hub.changed()
+	}
+	p.logf("%s: its hold marker is gone; still held for %s", p.ref(key), h.Describe())
+	p.commentHeld(key, fmt.Sprintf("This issue is held for %s, but its text no longer said so. This comment puts that back.\n\n%s", h.Describe(), p.Scheduled.HoldMarker(h)))
+}
+
+// askForHold keeps an issue in the scheduled tracker held when nothing says what for, and says so on it, once.
+func (p *Project) askForHold(key string) {
+	if r := p.Store.Get(key); r == nil || r.HoldAsked {
+		return
+	}
+	p.logf("%s: nothing says what it is held for; it stays held until something does", p.ref(key))
+	// The example isn't written as a marker, or it would be read as one.
+	if p.commentHeld(key, "This issue is in the scheduled tracker, but nothing on it says what it is waiting for, so it stays held.\n\n"+
+		"To set when it starts, comment with a hold marker: an HTML comment holding `runAt: <time>` (such as 2026-10-25T09:00Z) or `waitFor: pr:<number>:merged`. "+
+		"To start it now, label it `"+StartNowLabel+"`. To drop it, close it.") {
+		p.Store.Update(key, func(x *store.Record) { x.HoldAsked = true })
+	}
+}
+
+// commentHeld comments on an issue in the scheduled tracker, and reports whether it went up.
+func (p *Project) commentHeld(key, body string) bool {
+	n, _ := heldIssue(key)
+	ctx, cancel := ctxTimeout(time.Minute)
+	defer cancel()
+	if _, err := p.Scheduled.Comment(ctx, n, body, core.AgentMark{From: key}); err != nil {
+		p.callFailed(err, "%s: couldn't comment on it", p.ref(key))
+		return false
+	}
+	return true
 }
 
 // wakeHeld ends the hold of an issue in the scheduled tracker: why goes with it, as the note its first turn

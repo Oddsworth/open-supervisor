@@ -25,7 +25,8 @@ type holdMarker struct {
 	commentID string // "" for the issue body
 }
 
-// latestHold is the latest hold marker on an issue: its body, then its comments in order.
+// latestHold is the latest hold marker on an issue: its body, then its comments in order. One that cancels the
+// hold is returned as it is, so it can be told from no marker at all.
 func (p *Project) latestHold(key string) (*holdMarker, error) {
 	ctx, cancel := ctxTimeout(time.Minute)
 	defer cancel()
@@ -46,9 +47,6 @@ func (p *Project) latestHold(key string) (*holdMarker, error) {
 		if h, ok := core.HoldIn(c.Body); ok {
 			m = &holdMarker{hold: h, commentID: c.ID}
 		}
-	}
-	if m != nil && m.hold.Cancel {
-		return nil, nil
 	}
 	return m, nil
 }
