@@ -105,8 +105,11 @@ type Record struct {
 	Waits     []core.Cond `json:"waits,omitempty"`
 	WaitAll   bool        `json:"waitAll,omitempty"`
 	WaitSince *time.Time  `json:"waitSince,omitempty"`
-	ClaimedAt time.Time   `json:"claimedAt"`
-	UpdatedAt time.Time   `json:"updatedAt"`
+	// HoldAsked: the issue is in the scheduled tracker with nothing to say what it waits for, and it has been
+	// said on it.
+	HoldAsked bool      `json:"holdAsked,omitempty"`
+	ClaimedAt time.Time `json:"claimedAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 	// ClosedAt is when the reconcile first found the issue closed with all its PRs closed too; an hour on, it
 	// stops reading the issue. Nil while the issue or any of its PRs is open.
 	ClosedAt *time.Time `json:"closedAt,omitempty"`
