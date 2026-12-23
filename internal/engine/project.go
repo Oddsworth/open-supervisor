@@ -1401,14 +1401,27 @@ func (p *Project) evaluateChecks(sha string) {
 	if conflicts {
 		stacked = p.stackedOn(ctx, r.Key, view)
 	}
-	if conflicts && stacked == 0 {
-		// This event says it; the conflict event would only repeat it. A conflict held for the PR it is built on
-		// is left unmarked, to be reported once that PR has settled it if the PR's own commits still conflict.
-		mark := fmt.Sprintf("%d %s %s", view.ID, view.HeadSHA, view.BaseSHA)
-		p.Store.Update(r.Key, func(x *store.Record) { x.ConflictReported = mark })
-	}
 	sha = r.HeadSHA
+	fresh := false
 	p.Store.Update(r.Key, func(x *store.Record) {
+		// Two looks can overlap (a turn ending, a webhook, the reconcile): only the first to get here reports.
+		if x.ChecksReported != r.ChecksReported || !slices.Equal(x.ChecksMissing, r.ChecksMissing) {
+			return
+		}
+		if conflicts && stacked == 0 {
+			// A conflict event still queued for these heads will say it: leave the checks for a later look. An
+			// agent that has heard and is still building on the same head is told once more, as nothing else
+			// would wake it.
+			if slices.ContainsFunc(x.Queue, func(e core.Event) bool {
+				return e.Type == core.EvConflict && e.PR == view.ID && e.SHA == view.HeadSHA && e.BaseSHA == view.BaseSHA
+			}) {
+				return
+			}
+			// This event says it; the conflict event would only repeat it. A conflict held for the PR it is built
+			// on is left unmarked, to be reported once that PR has settled it if the PR's own commits still conflict.
+			x.ConflictReported = fmt.Sprintf("%d %s %s", view.ID, view.HeadSHA, view.BaseSHA)
+		}
+		fresh = true
 		x.ChecksReported = sha
 		// Watched even beside a failure, since the agent is told it will hear. A conflict's checks start on a new head.
 		x.ChecksMissing = nil
@@ -1419,6 +1432,9 @@ func (p *Project) evaluateChecks(sha string) {
 			x.Preview = result.Preview
 		}
 	})
+	if !fresh {
+		return
+	}
 	p.enqueue(r.Key, core.Event{Type: core.EvChecks, PR: pr, SHA: sha, Passed: len(result.Failed) == 0 && len(missing) == 0 && !conflicts, Failed: result.Failed, Missing: missing, Preview: result.Preview, None: none, Conflicts: conflicts, StackedOn: stacked, Base: view.Base, At: time.Now().UTC()})
 }
 
