@@ -241,6 +241,26 @@ func TestMarkers(t *testing.T) {
 	}
 }
 
+func TestKeyInReadsOnlyThisRepositorysIssues(t *testing.T) {
+	tr := &Tracker{binding: &binding{c: &conn{web: "https://github.com"}, repo: "octo/widgets"}}
+	for ref, want := range map[string]string{
+		"octo/widgets#12": "12",
+		"Octo/Widgets#12": "12",
+		"https://github.com/octo/widgets/issues/12":                "12",
+		"https://github.com/octo/widgets/issues/12#issuecomment-9": "12",
+		"12":                        "",
+		"#12":                       "",
+		"octo/widgets#x":            "",
+		"octo/widgets-scheduled#12": "",
+		"https://github.com/octo/widgets-scheduled/issues/12": "",
+		"https://github.com/octo/widgets/pull/12":             "",
+	} {
+		if got, ok := tr.KeyIn(ref); got != want || ok != (want != "") {
+			t.Errorf("KeyIn(%q) = %q %v, want %q", ref, got, ok, want)
+		}
+	}
+}
+
 func TestCommentsFilterSinceAndKinds(t *testing.T) {
 	since := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	_, rp := bound(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

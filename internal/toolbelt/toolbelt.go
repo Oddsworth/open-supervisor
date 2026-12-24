@@ -134,6 +134,34 @@ func (s *session) tracker(upstream bool) (adapter.Tracker, error) {
 	return nil, errors.New("open-supervisor isn't one of the projects here, so its issues can't be read or commented on from here")
 }
 
+// issueIn is the tracker that holds the issue --issue names, with its key there: a bare key is in the project's
+// own tracker, and a full name (owner/repo#12) or a link may also be in its scheduled one, where held issues
+// wait. With upstream, the trackers are open-supervisor's.
+func (s *session) issueIn(upstream bool) (adapter.Tracker, string, error) {
+	own, err := s.tracker(upstream)
+	if err != nil {
+		return nil, "", err
+	}
+	trackers := []adapter.Tracker{own}
+	if !upstream && s.b.Scheduled != nil {
+		trackers = append(trackers, s.b.Scheduled)
+	}
+	var names []string
+	for _, t := range trackers {
+		if namer, ok := t.(adapter.IssueNamer); ok {
+			if key, ok := namer.KeyIn(s.key); ok {
+				return t, key, nil
+			}
+		}
+		names = append(names, t.Describe())
+	}
+	// No tracker's bare keys have a slash, so this names an issue somewhere else.
+	if strings.Contains(s.key, "/") {
+		return nil, "", fmt.Errorf("%s isn't an issue in a tracker this command can reach (%s)", s.key, strings.Join(names, ", "))
+	}
+	return own, s.key, nil
+}
+
 // projectFromCwd finds the project whose checkout (or one of whose issue worktrees) holds the current directory.
 func projectFromCwd(cfg *config.Config) *config.Project {
 	cwd, _ := os.Getwd()
@@ -314,9 +342,10 @@ func printComments(out io.Writer, comments []core.Comment) {
 
 func issueCmd(f *flags) *cobra.Command {
 	cmd := &cobra.Command{Use: "issue", Short: "Read, comment on, list or open issues"}
+	var upstream bool
 	view := &cobra.Command{
 		Use:   "view",
-		Short: "Print the issue and every comment on it",
+		Short: "Print the issue and every comment on it (with --issue, another's: its key, or its link for a held issue in the scheduled tracker)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := open(f, true)
@@ -325,7 +354,11 @@ func issueCmd(f *flags) *cobra.Command {
 			}
 			ctx, cancel := timeout()
 			defer cancel()
-			issue, err := s.b.Tracker.Issue(ctx, s.key)
+			tracker, key, err := s.issueIn(upstream)
+			if err != nil {
+				return err
+			}
+			issue, err := tracker.Issue(ctx, key)
 			if err != nil {
 				return err
 			}
@@ -335,7 +368,7 @@ func issueCmd(f *flags) *cobra.Command {
 				state = "closed"
 			}
 			fmt.Fprintf(out, "%s %s\n%s\nstate: %s · author: %s · labels: %s\n\n%s\n", s.key, issue.Title, issue.URL, state, issue.Author, strings.Join(issue.Labels, ", "), strings.TrimSpace(issue.Body))
-			comments, err := s.b.Tracker.Comments(ctx, s.key, time.Time{})
+			comments, err := tracker.Comments(ctx, key, time.Time{})
 			if err != nil {
 				return err
 			}
@@ -343,18 +376,19 @@ func issueCmd(f *flags) *cobra.Command {
 			return nil
 		},
 	}
-	var upstream bool
 	var editID string
 	comment := &cobra.Command{
 		Use:   "comment [--edit <comment>] <file|->",
 		Short: "Post a comment on the issue (or, with --issue, on another agent's issue; with --upstream, on open-supervisor's); --edit replaces the text of one you posted",
-		Args:  cobra.ExactArgs(1),
+		Long: "Post a comment on the issue, or on another with --issue: its key, or its link (as issue create prints it) for a held issue in the project's scheduled tracker. " +
+			"With --upstream, --issue is one of open-supervisor's. --edit replaces the text of a comment you posted instead.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := open(f, true)
 			if err != nil {
 				return err
 			}
-			tracker, err := s.tracker(upstream)
+			tracker, key, err := s.issueIn(upstream)
 			if err != nil {
 				return err
 			}
@@ -379,9 +413,9 @@ func issueCmd(f *flags) *cobra.Command {
 					return fmt.Errorf("%s can't edit comments: post a new comment instead", tracker.Describe())
 				}
 				url, err := editComment(ctx, editID, s.own,
-					func(ctx context.Context) ([]core.Comment, error) { return tracker.Comments(ctx, s.key, time.Time{}) },
+					func(ctx context.Context) ([]core.Comment, error) { return tracker.Comments(ctx, key, time.Time{}) },
 					func(ctx context.Context, id string, mark core.AgentMark) (string, error) {
-						return editor.EditComment(ctx, s.key, id, body, mark)
+						return editor.EditComment(ctx, key, id, body, mark)
 					})
 				if err != nil {
 					return err
@@ -390,9 +424,9 @@ func issueCmd(f *flags) *cobra.Command {
 				return nil
 			}
 			url, err := postComment(ctx, body,
-				func(ctx context.Context) (string, error) { return tracker.Comment(ctx, s.key, body, s.mark()) },
+				func(ctx context.Context) (string, error) { return tracker.Comment(ctx, key, body, s.mark()) },
 				func(ctx context.Context, since time.Time) ([]core.Comment, error) {
-					return tracker.Comments(ctx, s.key, since)
+					return tracker.Comments(ctx, key, since)
 				}, cmd.ErrOrStderr())
 			if err != nil {
 				return err

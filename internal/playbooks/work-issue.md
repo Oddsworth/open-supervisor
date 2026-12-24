@@ -16,9 +16,9 @@ The project may use GitHub, Bitbucket, Jira or something else; you don't need to
 | Command | Does |
 | --- | --- |
 | `$OPEN_SUPERVISOR agent context` | the project, issue, branch, worktree, base branch, remote and where the rules are |
-| `$OPEN_SUPERVISOR agent issue view` | the issue and every comment on it |
+| `$OPEN_SUPERVISOR agent issue view` | the issue and every comment on it (`--issue` with another's key, or with the link `issue create` printed for a held one, reads that instead) |
 <!-- direct -->
-| `$OPEN_SUPERVISOR agent issue comment [--edit <comment>] <file>` | comment on the issue (`--issue <key>` for another agent's issue); `--edit` with a comment's id or link replaces the text of one you posted |
+| `$OPEN_SUPERVISOR agent issue comment [--edit <comment>] <file>` | comment on the issue (`--issue <key>` for another agent's issue; for a held one, use the link `issue create` printed); `--edit` with a comment's id or link replaces the text of one you posted |
 <!-- ambient -->
 | `$OPEN_SUPERVISOR agent issue comment [--edit <comment>] <file>` | comment on the issue; `--edit` with a comment's id or link replaces the text of one you posted |
 <!-- end -->

@@ -179,6 +179,14 @@ type Reactor interface {
 	React(ctx context.Context, c core.Comment) error
 }
 
+// IssueNamer is a tracker whose keys are only unique within it (GitHub's 12), so an issue in one of a project's
+// trackers rather than another is named in full or by its link.
+type IssueNamer interface {
+	// KeyIn is the key of the issue ref names (GitHub's owner/repo#12, or the issue's link), false when ref is a
+	// bare key or names an issue somewhere else.
+	KeyIn(ref string) (string, bool)
+}
+
 // CommentEditor is a tracker that can replace the text of a comment on an issue, so an agent can correct what it
 // posted. The comment stays marked as an agent's with mark.
 type CommentEditor interface {
