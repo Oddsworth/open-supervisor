@@ -1424,9 +1424,13 @@ func TestConflictInABasePRIsHeldForThePRBuiltOnIt(t *testing.T) {
 func TestChecksThatNeverRanSayThePRConflicts(t *testing.T) {
 	const sha = "d1e7d1e71234567890"
 	n := 0
+	claimed := make(chan struct{})
 	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome {
 		n++
 		if n == 1 {
+			// The reconcile that claims the issue looks for a conflict too: the PR goes up once it is over, so
+			// the checks are what report it.
+			<-claimed
 			host.mu.Lock()
 			host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: sha, BaseSHA: "ba5e", Mergeable: core.MergeConflicting}
 			host.required = []string{"test"}
@@ -1437,6 +1441,7 @@ func TestChecksThatNeverRanSayThePRConflicts(t *testing.T) {
 	})
 	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
 	p.reconcile()
+	close(claimed)
 	waitFor(t, "building", func() bool { r := p.Store.Get("4"); return r != nil && r.State == store.Building && r.HeadSHA == sha })
 	p.Store.Update("4", func(x *store.Record) {
 		old := time.Now().Add(-time.Hour)
@@ -1453,5 +1458,85 @@ func TestChecksThatNeverRanSayThePRConflicts(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if n := len(agent.turns()); n != 2 {
 		t.Fatalf("%d turns: the conflict was reported twice", n)
+	}
+}
+
+func TestOverlappingLooksReportTheChecksOnce(t *testing.T) {
+	const sha = "d1e7d1e71234567890"
+	finish := make(chan struct{})
+	sup, p := setup(t, func(adapter.TurnSpec, *fakeTurn) core.Outcome {
+		<-finish
+		return review("up")
+	})
+	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+	p.reconcile()
+	waitFor(t, "first turn", func() bool { return len(agent.turns()) == 1 })
+	sup.limit(p.AgentName, time.Now().Add(time.Hour)) // no turn starts, so what is queued stays queued
+	close(finish)
+	waitFor(t, "turn ended", func() bool { r := p.Store.Get("4"); return r != nil && r.Turns == 1 })
+	p.Store.Update("4", func(x *store.Record) {
+		old := time.Now().Add(-time.Hour)
+		x.State, x.HeadSHA, x.HeadAt = store.Building, sha, &old
+	})
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() { defer wg.Done(); p.evaluateChecks(sha) }()
+	}
+	wg.Wait()
+	if q := p.Store.Get("4").Queue; len(q) != 1 || q[0].Type != core.EvChecks {
+		t.Fatalf("queue %+v, want the checks once", q)
+	}
+}
+
+func TestConflictStillQueuedIsNotRepeatedByTheChecks(t *testing.T) {
+	const sha = "d1e7d1e71234567890"
+	claimed := make(chan struct{})
+	sup, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome {
+		<-claimed
+		host.mu.Lock()
+		host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: sha, BaseSHA: "ba5e", Mergeable: core.MergeConflicting}
+		host.required = []string{"test"}
+		host.mu.Unlock()
+		return core.Outcome{OK: true, Status: &core.Status{State: core.Building, Summary: "pushed", PRs: []int{42}}}
+	})
+	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+	p.reconcile()
+	waitFor(t, "first turn", func() bool { return len(agent.turns()) == 1 })
+	sup.limit(p.AgentName, time.Now().Add(time.Hour)) // no turn starts, so what is queued stays queued
+	close(claimed)
+	built := func(turns int) func() bool {
+		return func() bool {
+			r := p.Store.Get("4")
+			return r != nil && r.State == store.Building && r.HeadSHA == sha && r.Turns == turns
+		}
+	}
+	waitFor(t, "building", built(1))
+	// The conflict was found first, and its event hasn't reached the agent yet.
+	p.Store.Update("4", func(x *store.Record) {
+		old := time.Now().Add(-time.Hour)
+		x.HeadAt = &old
+		x.ConflictReported = "42 " + sha + " ba5e"
+		x.Queue = append(x.Queue, core.Event{Type: core.EvConflict, PR: 42, SHA: sha, Base: "main", BaseSHA: "ba5e", At: time.Now().UTC()})
+	})
+	p.evaluateChecks(sha)
+	if r := p.Store.Get("4"); r.Turns != 1 || len(r.Queue) != 1 || r.ChecksReported != "" {
+		t.Fatalf("the checks repeated a conflict still queued: %d turns, queue %+v, checks reported %q", r.Turns, r.Queue, r.ChecksReported)
+	}
+	// Once it has heard and ended its turn building on the same head, nothing else would wake it: the look at
+	// the checks as that turn ends tells it once more.
+	sup.limit(p.AgentName, time.Time{})
+	sup.schedule()
+	waitFor(t, "checks turn", built(3))
+	if body := agent.turns()[1].Body; !strings.Contains(body, "PR #42 conflicts with main") || strings.Contains(body, "never reported") {
+		t.Fatalf("conflict turn:\n%s", body)
+	}
+	if body := agent.turns()[2].Body; !strings.Contains(body, "Required checks never reported on PR #42") {
+		t.Fatalf("checks turn:\n%s", body)
+	}
+	p.evaluateChecks(sha)
+	time.Sleep(100 * time.Millisecond)
+	if n := len(agent.turns()); n != 3 {
+		t.Fatalf("%d turns: the checks were reported twice", n)
 	}
 }
