@@ -424,6 +424,17 @@ func TestWebhookSignals(t *testing.T) {
 		}
 	}
 
+	// A transfer says where the issue went, when the delivery does.
+	to := `"changes":{"new_issue":{"number":46,"title":"T","state":"open","html_url":"https://github.com/octo/later/issues/46"},"new_repository":{"full_name":"octo/later"}}`
+	sigs := withoutEvents(deliver(t, tr, "issues", `{"action":"transferred",`+repo+`,`+issue+`,`+to+`}`))
+	if len(sigs) != 1 || sigs[0].Type != core.SigIssueMoved || sigs[0].Key != "5" || sigs[0].Issue == nil || sigs[0].Issue.Key != "46" || sigs[0].Issue.URL != "https://github.com/octo/later/issues/46" {
+		t.Errorf("transferred: %+v", sigs)
+	}
+	sigs = withoutEvents(deliver(t, tr, "issues", `{"action":"transferred",`+repo+`,`+issue+`}`))
+	if len(sigs) != 1 || sigs[0].Type != core.SigIssueMoved || sigs[0].Issue != nil {
+		t.Errorf("transferred, without its new home: %+v", sigs)
+	}
+
 	// Each role takes only its own events; deliveries for another repo and pending statuses are dropped.
 	none := []struct {
 		h           adapter.Hooked

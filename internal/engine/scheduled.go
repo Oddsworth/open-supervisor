@@ -64,6 +64,8 @@ func (p *Project) reconcileScheduled() {
 	if p.Scheduled == nil {
 		return
 	}
+	p.watchMu.Lock()
+	defer p.watchMu.Unlock()
 	ctx, cancel := ctxTimeout(reconcileTimeout)
 	defer cancel()
 	open, err := p.Scheduled.Candidates(ctx)
@@ -77,15 +79,139 @@ func (p *Project) reconcileScheduled() {
 	}
 	for _, r := range p.Store.All() {
 		if _, ok := heldIssue(r.Key); ok && !openKeys[r.Key] && len(r.Queue) == 0 {
-			p.Store.Remove(r.Key)
-			p.logf("%s: closed in %s; its hold is dropped", p.ref(r.Key), p.Scheduled.Describe())
-			p.hub.changed()
+			p.dropHeld(r.Key)
 		}
 	}
 	for _, issue := range open {
 		p.watchHeld(issue)
 	}
 	p.hub.schedule()
+}
+
+// onScheduledSignal takes the scheduled tracker's signals. Deliveries can arrive late or out of order, so each
+// only says which issue to read again. Its events run no jobs, and closing an issue there meets no waits: those
+// name the project's own issues.
+func (p *Project) onScheduledSignal(sig core.Signal) {
+	switch sig.Type {
+	case core.SigPing:
+		p.logf("webhook: hello from %s", sig.Key)
+	case core.SigIssueChanged, core.SigIssueReopened, core.SigIssueClosed, core.SigIssueMoved:
+		p.rereadHeld(sig.Key)
+	case core.SigIssueComment:
+		if sig.Comment == nil {
+			return
+		}
+		if _, ok := core.HoldIn(sig.Comment.Body); ok {
+			p.rereadHeld(sig.Key)
+		}
+	}
+}
+
+// rereadHeld reads one of the scheduled tracker's issues and does for it what the reconcile does for them all.
+func (p *Project) rereadHeld(n string) {
+	if p.Scheduled == nil {
+		return
+	}
+	p.watchMu.Lock()
+	defer p.watchMu.Unlock()
+	ctx, cancel := ctxTimeout(time.Minute)
+	defer cancel()
+	key := heldKey(n)
+	issue, err := p.Scheduled.Issue(ctx, n)
+	if err != nil {
+		// The reconcile reads it later.
+		p.callFailed(err, "%s: couldn't read it", p.ref(key))
+		return
+	}
+	if issue.Open {
+		p.watchHeld(issue)
+	} else if r := p.Store.Get(key); r != nil && len(r.Queue) == 0 {
+		p.dropHeld(key)
+	}
+	p.hub.schedule()
+}
+
+// dropHeld forgets a scheduled-tracker issue that was closed there or moved out of it.
+func (p *Project) dropHeld(key string) {
+	p.Store.Remove(key)
+	p.logf("%s: closed in %s; its hold is dropped", p.ref(key), p.Scheduled.Describe())
+	p.hub.changed()
+}
+
+// issueMoved takes an issue transferred out of the project's tracker; to is the issue in its new home, nil when
+// that isn't known yet. One that hadn't started is forgotten, once its hold is on the issue it became if it went
+// to the scheduled tracker. One an agent has worked on is closed as far as the agent is concerned.
+func (p *Project) issueMoved(key string, to *core.Issue) {
+	if to == nil {
+		ctx, cancel := ctxTimeout(time.Minute)
+		defer cancel()
+		// The tracker follows a transferred issue's old key to where it is now.
+		was, err := p.Tracker.Issue(ctx, key)
+		if err != nil {
+			// The reconcile reads it later.
+			p.callFailed(err, "%s: couldn't read where it was transferred to", p.ref(key))
+			return
+		}
+		if was.Open {
+			return
+		}
+		to = &was
+	}
+	p.watchMu.Lock()
+	defer p.watchMu.Unlock()
+	r := p.Store.Get(key)
+	if r == nil {
+		return
+	}
+	held := p.Scheduled != nil && strings.EqualFold(to.URL, p.Scheduled.IssueURL(to.Key))
+	if held {
+		p.carryHold(r, *to)
+	}
+	if r.State == store.Scheduled && r.Turns == 0 {
+		p.Store.Remove(key)
+		p.logf("%s: transferred to %s before its scheduled start; forgotten here", p.ref(key), to.URL)
+		p.hub.changed()
+	} else {
+		p.logf("%s: transferred to %s", p.ref(key), to.URL)
+		p.onSignal(core.Signal{Type: core.SigIssueClosed, Key: key})
+	}
+	if held {
+		// The delivery's copy may be from before the transfer finished.
+		ctx, cancel := ctxTimeout(time.Minute)
+		defer cancel()
+		issue, err := p.Scheduled.Issue(ctx, to.Key)
+		if err != nil {
+			p.callFailed(err, "%s: couldn't read it", p.ref(heldKey(to.Key)))
+			return
+		}
+		if issue.Open {
+			p.watchHeld(issue)
+		}
+		p.hub.schedule()
+	}
+}
+
+// carryHold puts a transferred issue's hold on the record of the issue it became in the scheduled tracker, unless
+// that has one of its own. Reading the issue then settles it: a marker there replaces it, and with none it is
+// written back.
+func (p *Project) carryHold(old *store.Record, to core.Issue) {
+	h, ok := recordHold(old)
+	if !ok || old.State != store.Scheduled {
+		return
+	}
+	key := heldKey(to.Key)
+	r := p.Store.Get(key)
+	if r == nil {
+		p.Store.Create(key, to.Title, to.URL, p.Agent.NewSession())
+	} else if _, has := recordHold(r); has || len(r.Queue) > 0 {
+		return
+	}
+	p.Store.Update(key, func(x *store.Record) {
+		x.State = store.Scheduled
+		setHold(x, h, "")
+	})
+	p.logf("%s: transferred from %s, whose hold it keeps", p.ref(key), p.ref(old.Key))
+	p.hub.changed()
 }
 
 // watchHeld brings one of the scheduled tracker's open issues up to date.

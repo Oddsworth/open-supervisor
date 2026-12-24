@@ -80,7 +80,14 @@ type payload struct {
 	Repository *struct {
 		FullName string `json:"full_name"`
 	} `json:"repository"`
-	Issue       *rawIssue   `json:"issue"`
+	Issue   *rawIssue `json:"issue"`
+	Changes struct {
+		// NewIssue is, on a transferred issue's delivery, the issue in the repository it went to.
+		NewIssue      *rawIssue `json:"new_issue"`
+		NewRepository *struct {
+			FullName string `json:"full_name"`
+		} `json:"new_repository"`
+	} `json:"changes"`
 	Comment     *rawComment `json:"comment"`
 	Review      *rawComment `json:"review"`
 	PullRequest *rawPull    `json:"pull_request"`
@@ -175,6 +182,13 @@ func (t *Tracker) signals(event string, p *payload) []core.Signal {
 			return []core.Signal{{Type: core.SigIssueClosed, Key: issue.Key}}
 		case "reopened":
 			return []core.Signal{{Type: core.SigIssueReopened, Key: issue.Key, Issue: &issue}}
+		case "transferred":
+			sig := core.Signal{Type: core.SigIssueMoved, Key: issue.Key}
+			if to, repo := p.Changes.NewIssue, p.Changes.NewRepository; to != nil && repo != nil {
+				moved := to.issue(repo.FullName)
+				sig.Issue = &moved
+			}
+			return []core.Signal{sig}
 		}
 	case "issue_comment":
 		if p.Action != "created" || p.Issue == nil || p.Comment == nil || p.Issue.PullRequest != nil {

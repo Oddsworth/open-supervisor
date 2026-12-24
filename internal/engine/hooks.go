@@ -13,12 +13,15 @@ import (
 	"github.com/Oddsworth/open-supervisor/internal/store"
 )
 
-// hookMember is one tracker or repo that takes deliveries on a hook: a source's tracker or a project's repo.
+// hookMember is one tracker or repo that takes deliveries on a hook: a source's tracker, a project's repo or a
+// project's scheduled tracker.
 type hookMember struct {
 	h       adapter.Hooked
 	conn    string
 	source  *Source
 	project *Project
+	// scheduled: h is the project's scheduled tracker, whose deliveries only bring its holds up to date.
+	scheduled bool
 }
 
 func (m hookMember) name() string {
@@ -76,6 +79,9 @@ func (g *hookGroup) jobProjects() []*Project {
 		}
 	}
 	for _, m := range g.members {
+		if m.scheduled {
+			continue
+		}
 		if m.project != nil {
 			add(m.project)
 		} else if m.source.Spec.Implicit() {
@@ -87,8 +93,8 @@ func (g *hookGroup) jobProjects() []*Project {
 	return out
 }
 
-// buildHooks groups every source's tracker and every project's repo that takes webhooks by the hook they are
-// registered on, and subscribes each hook to the events its projects' jobs run on.
+// buildHooks groups every source's tracker, project's repo and scheduled tracker that takes webhooks by the hook
+// they are registered on, and subscribes each hook to the events its projects' jobs run on.
 func buildHooks(sources []*Source, projects []*Project) map[string][]*hookGroup {
 	var members []hookMember
 	for _, s := range sources {
@@ -99,6 +105,11 @@ func buildHooks(sources []*Source, projects []*Project) map[string][]*hookGroup 
 	for _, p := range projects {
 		if h, ok := p.Repo.(adapter.Hooked); ok {
 			members = append(members, hookMember{h: h, conn: p.repoConn, project: p})
+		}
+	}
+	for _, p := range projects {
+		if h, ok := p.Scheduled.(adapter.Hooked); ok {
+			members = append(members, hookMember{h: h, conn: p.Spec.Scheduled.Connection, project: p, scheduled: true})
 		}
 	}
 	byTarget := map[string]*hookGroup{}
@@ -304,6 +315,8 @@ func (s *Supervisor) deliver(groups []*hookGroup, h http.Header, body []byte) bo
 		for _, x := range all {
 			for _, sig := range resolve(x.m, x.sigs) {
 				switch {
+				case x.m.scheduled:
+					x.m.project.onScheduledSignal(sig)
 				case sig.Type == core.SigEvent:
 					// Every member on one hook sends the delivery; jobs run on it once.
 					if event == nil && sig.Event != nil {

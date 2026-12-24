@@ -10,6 +10,7 @@ const (
 	SigIssueChanged  SignalType = "issue_changed"  // opened, labelled or unlabelled: a claim candidate
 	SigIssueClosed   SignalType = "issue_closed"   // Key
 	SigIssueReopened SignalType = "issue_reopened" // Issue
+	SigIssueMoved    SignalType = "issue_moved"    // transferred out of the tracker: Key, and Issue as it is in its new home (nil when the delivery doesn't say)
 	SigIssueComment  SignalType = "issue_comment"  // Key, Comment
 	SigPRChanged     SignalType = "pr_changed"     // opened, reopened or pushed to: PR
 	SigPRClosed      SignalType = "pr_closed"      // PR (State says merged or closed)

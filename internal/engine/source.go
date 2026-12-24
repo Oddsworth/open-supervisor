@@ -414,6 +414,12 @@ func (s *Source) onSignal(sig core.Signal) {
 		if p := s.Holder(sig.Key); p != nil {
 			p.onSignal(sig)
 		}
+	case core.SigIssueMoved:
+		// It has left the tracker, but its work isn't over, so waits for it to close aren't told it has.
+		s.forget(sig.Key)
+		if p := s.Holder(sig.Key); p != nil {
+			p.onSignal(sig)
+		}
 	case core.SigIssueComment:
 		if p := s.Holder(sig.Key); p != nil {
 			p.onSignal(sig)
