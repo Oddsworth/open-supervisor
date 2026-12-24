@@ -40,6 +40,7 @@ var (
 	_ adapter.Repo        = (*Repo)(nil)
 	_ adapter.Reactor     = (*Tracker)(nil)
 	_ adapter.IssueOpener = (*Tracker)(nil)
+	_ adapter.IssueNamer  = (*Tracker)(nil)
 	_ adapter.Reactor     = (*Repo)(nil)
 	_ adapter.Hooked      = (*Tracker)(nil)
 	_ adapter.Hooked      = (*Repo)(nil)
@@ -486,6 +487,26 @@ func (t *Tracker) CloseIssue(ctx context.Context, key string) error {
 
 func (t *Tracker) IssueURL(key string) string {
 	return fmt.Sprintf("%s/%s/issues/%s", t.c.web, t.repo, strings.TrimPrefix(key, "#"))
+}
+
+// KeyIn reads owner/repo#12 or an issue's link (one to a comment on it too) when it is in this repository.
+func (t *Tracker) KeyIn(ref string) (string, bool) {
+	ref = strings.TrimSpace(ref)
+	for _, prefix := range []string{t.repo + "#", t.c.web + "/" + t.repo + "/issues/"} {
+		if len(ref) < len(prefix) || !strings.EqualFold(ref[:len(prefix)], prefix) {
+			continue
+		}
+		key := ref[len(prefix):]
+		if strings.HasSuffix(prefix, "/") {
+			if i := strings.IndexAny(key, "/?#"); i >= 0 {
+				key = key[:i]
+			}
+		}
+		if n, err := strconv.Atoi(key); err == nil && n > 0 {
+			return strconv.Itoa(n), true
+		}
+	}
+	return "", false
 }
 
 // RefsIn finds "Closes #12", "fixes #3", "Refs #9" and the like; a shared tracker only "Closes owner/repo#12",
