@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.12.2](https://github.com/Oddsworth/open-supervisor/compare/v1.12.1...v1.12.2) (2026-12-24)
+
+### Bug Fixes
+
+* **engine:** act at once on issues moved to, or changed in, the scheduled tracker ([#184](https://github.com/Oddsworth/open-supervisor/issues/184)) ([a028e9c](https://github.com/Oddsworth/open-supervisor/commit/a028e9c912fbfd97029a6eed8ad9d0cea873d732))
+* **engine:** keep a held issue held when its hold marker is lost ([#182](https://github.com/Oddsworth/open-supervisor/issues/182)) ([1e1dee5](https://github.com/Oddsworth/open-supervisor/commit/1e1dee599b3470f2d7697fb87aa0b291c78c7895))
+* **engine:** keep waiting for an issue to close when it is transferred ([#183](https://github.com/Oddsworth/open-supervisor/issues/183)) ([3d1d29b](https://github.com/Oddsworth/open-supervisor/commit/3d1d29be6f50c1282a411db4a11e53250df458d0))
+* **engine:** report a PR's conflict or missing checks to its agent only once ([#186](https://github.com/Oddsworth/open-supervisor/issues/186)) ([158e1c8](https://github.com/Oddsworth/open-supervisor/commit/158e1c830179337e99bd32ce190bc43fc53b3f91))
+* **toolbelt:** let agent issue view and comment reach a held issue in the scheduled tracker ([#188](https://github.com/Oddsworth/open-supervisor/issues/188)) ([b8a29ae](https://github.com/Oddsworth/open-supervisor/commit/b8a29aefd907fbd7c4a334926a4093eabbb54cf6)), closes [owner/repo#12](https://github.com/owner/repo/issues/12)
+
 ## [1.12.1](https://github.com/Oddsworth/open-supervisor/compare/v1.12.0...v1.12.1) (2026-12-21)
 
 ### Bug Fixes
