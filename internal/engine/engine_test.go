@@ -984,6 +984,11 @@ func TestFailedChecksReachAnIssueInReview(t *testing.T) {
 	if r := p.Store.Get("4"); !store.SameSHA(r.ChecksReported, sha) {
 		t.Fatalf("ChecksReported = %q, want the head", r.ChecksReported)
 	}
+	// The next test replaces the host, which this turn reads.
+	waitFor(t, "failed-checks turn ended", func() bool {
+		r := p.Store.Get("4")
+		return r.State == store.Review && r.Turns >= 2 && r.LastTurn != nil && r.LastTurn.EndedAt != nil
+	})
 }
 
 // An agent told its checks failed runs them again (agent checks rerun) and ends its turn building on the same
