@@ -350,6 +350,7 @@ func (p *Project) onSignal(s core.Signal) {
 					x.HeadSHA = s.PR.HeadSHA
 					x.HeadAt = &now
 					x.ChecksReported = ""
+					x.ChecksSeen = nil
 					x.ChecksMissing = nil
 				}
 			})
@@ -1330,7 +1331,8 @@ func (p *Project) scheduleChecks(sha string) {
 	})
 }
 
-// evaluateChecks reports a commit's checks to its issue once they have all finished, once per head. A failure is
+// evaluateChecks reports a commit's checks to its issue once they have all finished: once per head, and again for
+// checks that turn up on it later (a deploy that started after CI had passed) or are run again. A failure is
 // reported whatever state the issue is in, since a PR can go red after the agent ended its turn review or done (a
 // re-run, a push it made on a later turn); a pass, or checks that never reported, only while it is building, so a
 // green re-run doesn't wake an agent for nothing.
@@ -1339,19 +1341,30 @@ func (p *Project) evaluateChecks(sha string) {
 	if r == nil || r.State == store.Finished {
 		return
 	}
-	// A head already reported is judged again only while required checks hadn't reported on it: a deploy
-	// queued behind an earlier build reports late, and the agent told it was missing hears when it lands.
+	// A head already reported is judged again while required checks hadn't reported on it: a deploy queued behind
+	// an earlier build reports late, and the agent told it was missing hears when it lands.
 	late := store.SameSHA(r.ChecksReported, sha)
-	ctx, cancel := ctxTimeout(time.Minute)
-	defer cancel()
-	if late && len(r.ChecksMissing) == 0 {
-		p.rerunning(ctx, r, sha)
+	// With none missing, it is judged again only for checks run again or new since the report, and only while the
+	// issue is building: one that has moved on isn't waiting on its checks.
+	settled := late && len(r.ChecksMissing) == 0
+	if settled && r.State != store.Building {
 		return
 	}
+	ctx, cancel := ctxTimeout(time.Minute)
+	defer cancel()
 	result, err := p.Repo.Checks(ctx, sha)
 	if err != nil {
 		p.callFailed(err, "%s: couldn't read the checks on %s", p.ref(r.Key), sha[:min(7, len(sha))])
 		return
+	}
+	if settled {
+		if result.Any && !result.Complete {
+			p.rerunning(r, sha)
+			return
+		}
+		if !unseenCheck(r, result) {
+			return
+		}
 	}
 	headAt := time.Now()
 	if r.HeadAt != nil {
@@ -1410,7 +1423,7 @@ func (p *Project) evaluateChecks(sha string) {
 	fresh := false
 	p.Store.Update(r.Key, func(x *store.Record) {
 		// Two looks can overlap (a turn ending, a webhook, the reconcile): only the first to get here reports.
-		if x.ChecksReported != r.ChecksReported || !slices.Equal(x.ChecksMissing, r.ChecksMissing) {
+		if x.ChecksReported != r.ChecksReported || !slices.Equal(x.ChecksSeen, r.ChecksSeen) || !slices.Equal(x.ChecksMissing, r.ChecksMissing) {
 			return
 		}
 		if conflicts && stacked == 0 {
@@ -1428,6 +1441,10 @@ func (p *Project) evaluateChecks(sha string) {
 		}
 		fresh = true
 		x.ChecksReported = sha
+		x.ChecksSeen = make([]string, 0, len(result.Runs))
+		for _, run := range result.Runs {
+			x.ChecksSeen = append(x.ChecksSeen, run.Name)
+		}
 		// Watched even beside a failure, since the agent is told it will hear. A conflict's checks start on a new head.
 		x.ChecksMissing = nil
 		if !conflicts {
@@ -1444,25 +1461,19 @@ func (p *Project) evaluateChecks(sha string) {
 }
 
 // rerunning watches a head whose checks were already reported again once they are under way afresh, so an agent
-// that ran them again (agent checks rerun) and ended its turn building hears how they went. Only a building issue
-// is looked at: one that has moved on isn't waiting on its checks.
-func (p *Project) rerunning(ctx context.Context, r *store.Record, sha string) {
-	if r.State != store.Building {
-		return
-	}
-	result, err := p.Repo.Checks(ctx, sha)
-	if err != nil {
-		p.callFailed(err, "%s: couldn't read the checks on %s", p.ref(r.Key), sha[:min(7, len(sha))])
-		return
-	}
-	if !result.Any || result.Complete {
-		return
-	}
+// that ran them again (agent checks rerun) and ended its turn building hears how they went.
+func (p *Project) rerunning(r *store.Record, sha string) {
 	p.Store.Update(r.Key, func(x *store.Record) {
-		if store.SameSHA(x.ChecksReported, sha) {
+		if store.SameSHA(x.ChecksReported, sha) && slices.Equal(x.ChecksSeen, r.ChecksSeen) {
 			x.ChecksReported = ""
 		}
 	})
+}
+
+// unseenCheck reports whether the head has a check that wasn't there when its checks were last reported. A record
+// from before the seen checks were kept has none to compare with, so nothing on it counts as new.
+func unseenCheck(r *store.Record, c core.Checks) bool {
+	return r.ChecksSeen != nil && slices.ContainsFunc(c.Runs, func(run core.CheckRun) bool { return !slices.Contains(r.ChecksSeen, run.Name) })
 }
 
 // requiredChecks are the checks the PR's base branch requires, when the code host has such a thing.
@@ -1533,6 +1544,7 @@ func (p *Project) refreshPRs(key string) (open, ok bool) {
 				x.HeadSHA = head.HeadSHA
 				x.HeadAt = &now
 				x.ChecksReported = ""
+				x.ChecksSeen = nil
 				x.ChecksMissing = nil
 			}
 		})
