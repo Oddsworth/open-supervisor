@@ -80,10 +80,10 @@ var (
 var hostBusy = HostBusy
 
 // HostBusy says why the host has no room for a new task now, or "" when it has (or can't be read): the 1 or
-// 5-minute load per CPU or the memory in use over the host thresholds, or the OS saying memory pressure is
-// critical.
-func HostBusy(h config.Host) string {
-	s, err := hostinfo.Read(nil)
+// 5-minute load per CPU or the memory in use over the host thresholds, the OS saying memory pressure is
+// critical, or a disk the paths are on (see HostPaths) with less free than a new worktree has to leave.
+func HostBusy(h config.Host, paths []string) string {
+	s, err := hostinfo.Read(paths)
 	if err != nil {
 		return ""
 	}
@@ -91,7 +91,7 @@ func HostBusy(h config.Host) string {
 }
 
 func busyReason(s hostinfo.Sample, h config.Host) string {
-	load, memory, _ := h.Thresholds()
+	load, memory, disk := h.Thresholds()
 	var why []string
 	if s.HasLoad && s.CPUs > 0 {
 		if per := max(s.Load[0], s.Load[1]) / float64(s.CPUs); per > load {
@@ -103,6 +103,18 @@ func busyReason(s hostinfo.Sample, h config.Host) string {
 		why = append(why, fmt.Sprintf("memory %.0f%% in use, over %.0f%%", s.MemoryUsedPct(), memory))
 	case s.MemoryCritical:
 		why = append(why, "memory pressure critical")
+	}
+	// The space worktree setup keeps free, not the bare percentage: a large disk can sit over that in normal use.
+	for _, d := range s.Disks {
+		keep := worktree.Reserve(d.Total, disk)
+		if d.Free >= keep {
+			continue
+		}
+		name := "disk"
+		if len(s.Disks) > 1 {
+			name += " " + d.Path
+		}
+		why = append(why, fmt.Sprintf("%s %s free, under %s", name, worktree.Bytes(d.Free), worktree.Bytes(keep)))
 	}
 	return strings.Join(why, "; ")
 }
@@ -361,7 +373,7 @@ func (p *Project) checkTasks() {
 				continue
 			}
 			if !looked {
-				busy, looked = hostBusy(p.hub.settings().Host), true
+				busy, looked = hostBusy(p.hub.settings().Host, p.hub.hostPaths()), true
 			}
 			var started bool
 			if t, started = p.startQueued(file, t, busy); !started {
