@@ -15,6 +15,7 @@ import (
 	hostinfo "github.com/Oddsworth/open-supervisor/internal/host"
 	"github.com/Oddsworth/open-supervisor/internal/proc"
 	"github.com/Oddsworth/open-supervisor/internal/store"
+	"github.com/Oddsworth/open-supervisor/internal/worktree"
 )
 
 // TestMain lets the test binary stand in for open-supervisor as a task's wrapper: StartTask runs
@@ -173,7 +174,7 @@ func busyHost(t *testing.T, why string) func(string) {
 	var now atomic.Value
 	now.Store(why)
 	was := hostBusy
-	hostBusy = func(config.Host) string { return now.Load().(string) }
+	hostBusy = func(config.Host, []string) string { return now.Load().(string) }
 	t.Cleanup(func() { hostBusy = was })
 	return func(why string) { now.Store(why) }
 }
@@ -357,5 +358,38 @@ func TestBusyReason(t *testing.T) {
 	}
 	if got := busyReason(hostinfo.Sample{CPUs: 4, MemTotal: 100, MemAvailable: 20, MemoryCritical: true}, h); got != "memory pressure critical" {
 		t.Errorf("critical pressure: %q", got)
+	}
+	const gb = 1 << 30
+	disk := func(path string, total, free uint64) hostinfo.Disk {
+		return hostinfo.Disk{Path: path, Total: total, Free: free}
+	}
+	for _, c := range []struct {
+		name  string
+		disks []hostinfo.Disk
+		want  string
+	}{
+		{"a large disk over the percentage with room left", []hostinfo.Disk{disk("/data", 460*gb, 20*gb)}, ""},
+		{"a large disk short of space", []hostinfo.Disk{disk("/data", 460*gb, 9*gb/2)}, "disk 4.5 GB free, under 10.0 GB"},
+		{"a small disk keeps its share", []hostinfo.Disk{disk("/data", 50*gb, 4*gb)}, "disk 4.0 GB free, under 5.0 GB"},
+		{"one of several", []hostinfo.Disk{disk("/data", 460*gb, 20*gb), disk("/db", 460*gb, 2*gb)}, "disk /db 2.0 GB free, under 10.0 GB"},
+	} {
+		if got := busyReason(hostinfo.Sample{CPUs: 4, Disks: c.disks}, h); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestHostBusyReadsTheDisks(t *testing.T) {
+	old := worktree.MaxReserve
+	t.Cleanup(func() { worktree.MaxReserve = old })
+	worktree.MaxReserve = 1 << 62
+	h := config.Host{Load: 1e6, Memory: 100, Disk: 0.001}
+	paths := HostPaths(t.TempDir(), t.TempDir(), nil, h)
+	if got := HostBusy(h, paths); !strings.Contains(got, "free, under") {
+		t.Errorf("a disk with too little free: %q", got)
+	}
+	worktree.MaxReserve = 0
+	if got := HostBusy(h, paths); strings.Contains(got, "disk") {
+		t.Errorf("a disk with room: %q", got)
 	}
 }

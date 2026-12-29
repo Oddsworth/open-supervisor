@@ -98,17 +98,22 @@ func (a hostAlert) String() string {
 	return fmt.Sprintf("host: %s is back to %s, under the %s threshold", what, value, threshold)
 }
 
-// hostPaths are the paths whose disks are watched: the worktrees', the state folder's, every project's
-// checkout and any the config adds.
-func (s *Supervisor) hostPaths() []string {
-	paths := []string{s.data, s.state}
-	for _, p := range s.Projects() {
-		paths = append(paths, p.Root)
-	}
-	for _, d := range s.settings().Host.Disks {
-		paths = append(paths, config.ExpandHome(d))
+// HostPaths are the paths whose disks are watched: the worktrees' (under data), the state folder's, every
+// project's checkout and any the config adds.
+func HostPaths(data, state string, roots []string, h config.Host) []string {
+	paths := []string{data, state}
+	for _, p := range append(append([]string(nil), roots...), h.Disks...) {
+		paths = append(paths, config.ExpandHome(p))
 	}
 	return paths
+}
+
+func (s *Supervisor) hostPaths() []string {
+	var roots []string
+	for _, p := range s.Projects() {
+		roots = append(roots, p.Root)
+	}
+	return HostPaths(s.data, s.state, roots, s.settings().Host)
 }
 
 // readHost takes a reading of the host, sends it to telemetry and raises an alert for each threshold crossed.

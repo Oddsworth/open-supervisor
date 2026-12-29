@@ -91,7 +91,7 @@ func taskCmd(f *flags) *cobra.Command {
 			if moved != "" {
 				fmt.Fprintf(out, "%s is only there from the checkout's root, so the task runs from %s (give --dir to pick another)\n", moved, dir)
 			}
-			first, busy := heldBack(now, light, s.cfg.Settings.Host)
+			first, busy := heldBack(now, light, s.cfg)
 			if first != "" {
 				t.Outcome, t.QueuedAt, t.CheckedAt, t.Busy, t.First = "queued", &at, &at, first, true
 				if err := engine.SaveTask(file, t); err != nil {
@@ -216,15 +216,20 @@ var (
 
 // heldBack says why a new task can't start now: a job that comes first, or else the host being busy; both ""
 // when it can. --now skips both, once a person has said to go on, and so does --light: a light task does its
-// work elsewhere and only follows it here, so the host's load doesn't hold it.
-func heldBack(now, light bool, h config.Host) (first, busy string) {
+// work elsewhere and only follows it here, so how busy the host is doesn't hold it.
+func heldBack(now, light bool, cfg *config.Config) (first, busy string) {
 	if now || light {
 		return "", ""
 	}
 	if first = jobFirst(config.StateDir()); first != "" {
 		return first, ""
 	}
-	return "", hostBusy(h)
+	var roots []string
+	for _, p := range cfg.Projects {
+		roots = append(roots, p.Root)
+	}
+	h := cfg.Settings.Host
+	return "", hostBusy(h, engine.HostPaths(config.DataDir(), config.StateDir(), roots, h))
 }
 
 // span says a whole number of hours or minutes in words: "2 hours", "15 minutes".

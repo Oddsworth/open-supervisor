@@ -36,6 +36,8 @@ type hub interface {
 	changed()
 	sessionEnv(p *Project, key string) []string
 	dataDir() string
+	// hostPaths are the paths whose disks need room before a new task starts (see HostPaths).
+	hostPaths() []string
 	// fact tells every project something happened that an issue may be waiting on.
 	fact(f core.Fact)
 	// peer is another project under the same supervisor, nil if there is none by the name.

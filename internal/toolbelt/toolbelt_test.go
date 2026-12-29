@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,23 +157,28 @@ func TestTaskHeldBack(t *testing.T) {
 	t.Cleanup(func() { jobFirst, hostBusy = oldFirst, oldBusy })
 	first, busy := "", "load 1.6 per CPU, over 1.5"
 	jobFirst = func(string) string { return first }
-	hostBusy = func(config.Host) string { return busy }
-	if f, b := heldBack(false, false, config.Host{}); f != "" || b != busy {
+	var paths []string
+	hostBusy = func(_ config.Host, ps []string) string { paths = ps; return busy }
+	cfg := &config.Config{Projects: []*config.Project{{Name: "web", Root: "/checkouts/web"}}, Settings: config.Settings{Host: config.Host{Disks: []string{"/volumes/db"}}}}
+	if f, b := heldBack(false, false, cfg); f != "" || b != busy {
 		t.Fatalf("busy host: first %q, busy %q", f, b)
+	}
+	if want := []string{config.DataDir(), config.StateDir(), "/checkouts/web", "/volumes/db"}; !slices.Equal(paths, want) {
+		t.Fatalf("looked at the disks of %q, want %q", paths, want)
 	}
 	for _, c := range []struct {
 		name       string
 		now, light bool
 	}{{"--now", true, false}, {"--light", false, true}} {
-		if f, b := heldBack(c.now, c.light, config.Host{}); f != "" || b != "" {
+		if f, b := heldBack(c.now, c.light, cfg); f != "" || b != "" {
 			t.Errorf("%s on a busy host: first %q, busy %q", c.name, f, b)
 		}
 	}
 	first = "the refresh job (demo) is running"
-	if f, b := heldBack(false, false, config.Host{}); f != first || b != "" {
+	if f, b := heldBack(false, false, cfg); f != first || b != "" {
 		t.Fatalf("job first: first %q, busy %q", f, b)
 	}
-	if f, b := heldBack(false, true, config.Host{}); f != "" || b != "" {
+	if f, b := heldBack(false, true, cfg); f != "" || b != "" {
 		t.Errorf("--light while a job comes first: first %q, busy %q", f, b)
 	}
 }

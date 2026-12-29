@@ -146,7 +146,8 @@ type Host struct {
 	Load float64 `yaml:"load,omitempty"`
 	// Memory and Disk are the percentages in use above which they are running out. A new worktree isn't made
 	// when its checkout would leave its disk less free than Disk keeps, counting at most 10 GB, and new issues
-	// aren't claimed until there is room for theirs.
+	// aren't claimed until there is room for theirs. A new agent task waits while a watched disk has less free
+	// than that.
 	Memory float64 `yaml:"memory,omitempty"`
 	Disk   float64 `yaml:"disk,omitempty"`
 	// Disks are more paths whose filesystems are watched, besides the worktrees', the state folder's and the

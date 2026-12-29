@@ -227,6 +227,14 @@ func (s Spec) restoreScratch() {
 // MaxReserve is the most free space Setup keeps on a disk, so a large one isn't held at its threshold's share.
 var MaxReserve uint64 = 10 << 30
 
+// Reserve is how much of a disk of total bytes to keep free under a threshold of pct in use, at most MaxReserve.
+func Reserve(total uint64, pct float64) uint64 {
+	if pct >= 100 {
+		return 0
+	}
+	return min(uint64(float64(total)*(100-pct)/100), MaxReserve)
+}
+
 // NoRoom is a new worktree that would leave its disk too full.
 type NoRoom struct {
 	Path string
@@ -249,7 +257,7 @@ func (s Spec) RoomFor(ref string) error {
 		return nil
 	}
 	need := checkoutSize(s.Root, ref)
-	keep := min(uint64(float64(d.Total)*(100-s.Disk)/100), MaxReserve)
+	keep := Reserve(d.Total, s.Disk)
 	if d.Free >= need+keep {
 		return nil
 	}
