@@ -984,6 +984,11 @@ func TestFailedChecksReachAnIssueInReview(t *testing.T) {
 	if r := p.Store.Get("4"); !store.SameSHA(r.ChecksReported, sha) {
 		t.Fatalf("ChecksReported = %q, want the head", r.ChecksReported)
 	}
+	// The next test replaces the host, which this turn reads.
+	waitFor(t, "failed-checks turn ended", func() bool {
+		r := p.Store.Get("4")
+		return r.State == store.Review && r.Turns >= 2 && r.LastTurn != nil && r.LastTurn.EndedAt != nil
+	})
 }
 
 // An agent told its checks failed runs them again (agent checks rerun) and ends its turn building on the same
@@ -1034,6 +1039,131 @@ func TestRerunChecksReachTheAgent(t *testing.T) {
 	if got := len(agent.turns()); got != 3 {
 		t.Fatalf("%d turns: a finished head already reported shouldn't be reported again", got)
 	}
+}
+
+// A deploy can start after CI has passed, and with no required checks the pass is reported without it. An agent
+// still building hears once the deploy's check finishes, whether or not anything read it while it ran.
+func TestCheckThatStartsAfterAPassReachesTheAgent(t *testing.T) {
+	ci := core.CheckRun{Name: "test", State: "success"}
+	preview := core.CheckRun{Name: "netlify/site/deploy-preview", State: "success"}
+	passed := core.Checks{Complete: true, Any: true, Runs: []core.CheckRun{ci}}
+	deployed := core.Checks{Complete: true, Any: true, Preview: "https://deploy-preview-42.example.app", Runs: []core.CheckRun{ci, preview}}
+	for _, tc := range []struct {
+		name string
+		// second is the state the turn told of the pass ends in; seen, whether the deploy is read while it runs.
+		second core.AgentState
+		seen   bool
+		// forget drops what the pass was based on, as in a record saved before it was kept.
+		forget bool
+		turns  int
+	}{
+		{name: "building, deploy read while it ran", second: core.Building, seen: true, turns: 3},
+		{name: "building, deploy only read once finished", second: core.Building, turns: 3},
+		{name: "review isn't woken", second: core.Review, turns: 2},
+		{name: "a record without the seen checks isn't woken", second: core.Building, forget: true, turns: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const sha = "e1b2c3d1234567890"
+			set := func(c core.Checks) {
+				host.mu.Lock()
+				host.checks[sha] = c
+				host.mu.Unlock()
+			}
+			n := 0
+			_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome {
+				n++
+				switch n {
+				case 1:
+					host.mu.Lock()
+					host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: sha}
+					host.mu.Unlock()
+					set(passed)
+					return core.Outcome{OK: true, Status: &core.Status{State: core.Building, Summary: "pushed", PRs: []int{42}}}
+				case 2:
+					return core.Outcome{OK: true, Status: &core.Status{State: tc.second, Summary: "no preview yet", PRs: []int{42}}}
+				}
+				return core.Outcome{OK: true, Status: &core.Status{State: core.Building, Summary: "still building", PRs: []int{42}}}
+			})
+			ended := func(turns int, state core.AgentState) func() bool {
+				return func() bool {
+					r := p.Store.Get("4")
+					return r.Turns >= turns && r.LastTurn != nil && r.LastTurn.EndedAt != nil && string(r.State) == string(state)
+				}
+			}
+			host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+			p.reconcile()
+			waitFor(t, "passed turn ended", ended(2, tc.second))
+			if body := agent.turns()[1].Body; !strings.Contains(body, "Checks passed on PR #42") || strings.Contains(body, "Preview:") {
+				t.Fatalf("passed turn:\n%s", body)
+			}
+			p.evaluateChecks(sha)
+			time.Sleep(100 * time.Millisecond)
+			if got := len(agent.turns()); got != 2 {
+				t.Fatalf("%d turns: nothing had changed since the pass was reported", got)
+			}
+			if tc.forget {
+				p.Store.Update("4", func(x *store.Record) { x.ChecksSeen = nil })
+			}
+			if tc.seen {
+				set(core.Checks{Any: true, Runs: []core.CheckRun{ci, {Name: preview.Name, State: "pending"}}})
+				p.evaluateChecks(sha)
+			}
+			set(deployed)
+			p.evaluateChecks(sha)
+			if tc.turns > 2 {
+				waitFor(t, "deploy turn", func() bool { return len(agent.turns()) >= tc.turns })
+				if body := agent.turns()[2].Body; !strings.Contains(body, "Checks passed on PR #42") || !strings.Contains(body, "deploy-preview-42") {
+					t.Fatalf("deploy turn:\n%s", body)
+				}
+				waitFor(t, "deploy turn ended", ended(tc.turns, core.Building))
+			}
+			// Told once: the deploy is among the checks the last report was based on.
+			p.evaluateChecks(sha)
+			time.Sleep(100 * time.Millisecond)
+			if got := len(agent.turns()); got != tc.turns {
+				t.Fatalf("%d turns, want %d", got, tc.turns)
+			}
+		})
+	}
+}
+
+// A head reported as having no checks at all, on which one runs after all: an agent still building hears.
+func TestCheckThatStartsAfterNoneReachesTheAgent(t *testing.T) {
+	const sha = "f1b2c3d1234567890"
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome {
+		host.mu.Lock()
+		defer host.mu.Unlock()
+		host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: sha}
+		return core.Outcome{OK: true, Status: &core.Status{State: core.Building, Summary: "building", PRs: []int{42}}}
+	})
+	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+	p.reconcile()
+	waitFor(t, "building on the head", func() bool { r := p.Store.Get("4"); return r.State == store.Building && r.HeadSHA == sha })
+	p.Store.Update("4", func(x *store.Record) {
+		old := time.Now().Add(-time.Hour)
+		x.HeadAt = &old
+	})
+	p.evaluateChecks(sha)
+	waitFor(t, "no-checks turn ended", func() bool {
+		r := p.Store.Get("4")
+		return r.State == store.Building && r.Turns >= 2 && r.LastTurn != nil && r.LastTurn.EndedAt != nil
+	})
+	if body := agent.turns()[1].Body; !strings.Contains(body, "No checks ran on PR #42") {
+		t.Fatalf("no-checks turn:\n%s", body)
+	}
+	host.mu.Lock()
+	host.checks[sha] = core.Checks{Complete: true, Any: true, Runs: []core.CheckRun{{Name: "deploy", State: "success"}}}
+	host.mu.Unlock()
+	p.evaluateChecks(sha)
+	waitFor(t, "late check turn", func() bool { return len(agent.turns()) >= 3 })
+	if body := agent.turns()[2].Body; !strings.Contains(body, "Checks passed on PR #42") {
+		t.Fatalf("late check turn:\n%s", body)
+	}
+	// The next test replaces the host, which this turn reads.
+	waitFor(t, "late check turn ended", func() bool {
+		r := p.Store.Get("4")
+		return r.State == store.Building && r.Turns >= 3 && r.LastTurn != nil && r.LastTurn.EndedAt != nil
+	})
 }
 
 func TestConcurrencyCap(t *testing.T) {
