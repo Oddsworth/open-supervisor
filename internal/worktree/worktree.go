@@ -81,6 +81,8 @@ func (s Spec) logf(format string, args ...any) {
 func Setup(s Spec) (string, error) {
 	if err := s.Fetch(); err != nil {
 		s.logf("fetch failed, carrying on: %v", err)
+	} else {
+		s.dropDeleted()
 	}
 	if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
 		return "", err
@@ -134,6 +136,44 @@ func Setup(s Spec) (string, error) {
 		}
 	}
 	return s.Path, nil
+}
+
+// deletedRefs is where dropDeleted keeps the last commit seen of a remote's deleted branches, under
+// <remote>/<branch>: they were pushed, so Unpushed doesn't count them as work that would be lost.
+const deletedRefs = "refs/open-supervisor/deleted/"
+
+// dropDeleted drops the remote-tracking ref of the issue's branch once the remote no longer has the branch, as
+// when the code host deletes it on merge: a fetch leaves the ref, and git would go on showing the branch as
+// pushed. Only this branch's ref goes, not the others a prune would take from the owner's checkout. It says the
+// branch is gone on every setup until it is pushed again. A remote that can't be asked leaves the ref alone.
+func (s Spec) dropDeleted() {
+	name := s.remote() + "/" + s.Branch
+	tracking, kept := "refs/remotes/"+name, deletedRefs+name
+	if refExists(s.Root, tracking) {
+		// Only stdout: ssh's warnings on stderr aren't an answer.
+		out, err := exec.Command("git", "-C", s.Root, "ls-remote", s.remote(), "refs/heads/"+s.Branch).Output()
+		if err != nil {
+			s.logf("couldn't check that %s still has %s, carrying on: %v", s.remote(), s.Branch, err)
+			return
+		}
+		if strings.TrimSpace(string(out)) != "" {
+			return
+		}
+		last, err := git(s.Root, "rev-parse", "--verify", tracking)
+		if err == nil {
+			_, err = git(s.Root, "update-ref", kept, last)
+		}
+		if err == nil {
+			_, err = git(s.Root, "update-ref", "-d", tracking, last)
+		}
+		if err != nil {
+			s.logf("%s no longer has %s, but its old ref %s couldn't be dropped: %v", s.remote(), s.Branch, tracking, err)
+			return
+		}
+	} else if !refExists(s.Root, kept) {
+		return
+	}
+	s.logf("the remote branch %s is gone (deleted on %s, usually when its PR merged); push it as a new branch, with no lease on its old commit", s.Branch, s.remote())
 }
 
 // checkedOut reports whether the worktree's folder is a checkout of its own. A folder with no checkout in it
@@ -564,7 +604,8 @@ func Gone(root, path, branch string) bool {
 }
 
 // Unpushed says what removing the worktree would lose: uncommitted changes to tracked or new files (ignored
-// ones, like .local/, don't count), or commits no remote-tracking branch has. It is "" when there is nothing.
+// ones, like .local/, don't count), or commits that no remote-tracking branch has and that weren't on a remote
+// branch since deleted. It is "" when there is nothing.
 func Unpushed(s Spec) (string, error) {
 	if _, err := os.Stat(s.Path); err != nil {
 		return "", nil
@@ -576,7 +617,7 @@ func Unpushed(s Spec) (string, error) {
 	if status != "" {
 		return "it has uncommitted changes", nil
 	}
-	count, err := git(s.Path, "rev-list", "--count", "HEAD", "--not", "--remotes="+s.remote())
+	count, err := git(s.Path, "rev-list", "--count", "HEAD", "--not", "--remotes="+s.remote(), "--glob="+deletedRefs+s.remote())
 	if err != nil {
 		return "", err
 	}

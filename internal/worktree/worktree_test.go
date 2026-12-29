@@ -482,3 +482,111 @@ func TestRetireKeepsTheNewestScratch(t *testing.T) {
 		t.Fatalf("the scratch file didn't come back with the worktree: %q %v", data, err)
 	}
 }
+
+// An issue that carries on after its PR merged finds its branch deleted on the remote: setup drops the stale
+// tracking ref, says so, and leaves every other ref alone.
+func TestSetupAfterTheRemoteBranchIsDeleted(t *testing.T) {
+	const branch, tracking = "agent/issue-4", "refs/remotes/origin/agent/issue-4"
+	rev := func(t *testing.T, dir, ref string) string {
+		t.Helper()
+		out, err := git(dir, "rev-parse", ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	// start is an issue whose branch was pushed, and another branch, both then deleted on the remote from elsewhere.
+	start := func(t *testing.T) (Spec, *strings.Builder) {
+		t.Helper()
+		dir, root, other := fetchRepo(t)
+		log := &strings.Builder{}
+		spec := Spec{Root: root, Path: filepath.Join(dir, "data", "issue-4"), Branch: branch, Base: "main", Log: log}
+		if _, err := Setup(spec); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(spec.Path, "b.txt"), []byte("x"), 0o644)
+		runGit(t, spec.Path, "add", ".")
+		runGit(t, spec.Path, "commit", "-qm", "two")
+		runGit(t, spec.Path, "push", "-q", "origin", branch, branch+":mine")
+		if _, err := Setup(spec); err != nil {
+			t.Fatal(err)
+		}
+		if !refExists(root, tracking) || strings.Contains(log.String(), "is gone") {
+			t.Fatalf("setup took a branch the remote has for a deleted one: %s", log)
+		}
+		runGit(t, other, "push", "-q", "origin", "--delete", branch, "mine")
+		return spec, log
+	}
+
+	t.Run("with the local branch", func(t *testing.T) {
+		spec, log := start(t)
+		work := rev(t, spec.Root, branch)
+		// The other branch held the same commits; without its ref only the deleted one says they were pushed.
+		runGit(t, spec.Root, "update-ref", "-d", "refs/remotes/origin/mine")
+		// The second setup, with the ref already dropped, still says the branch is gone.
+		for range 2 {
+			log.Reset()
+			if _, err := Setup(spec); err != nil {
+				t.Fatal(err)
+			}
+			if refExists(spec.Root, tracking) {
+				t.Fatal("the deleted branch's tracking ref is still there")
+			}
+			if !strings.Contains(log.String(), "the remote branch "+branch+" is gone") {
+				t.Fatalf("setup didn't say the branch is gone: %s", log)
+			}
+		}
+		if got := rev(t, spec.Path, "HEAD"); got != work {
+			t.Fatalf("the worktree is at %s; want the local branch's %s", got, work)
+		}
+		// What was pushed before the branch was deleted isn't lost with the worktree; what came after is.
+		if lost, err := Unpushed(spec); err != nil || lost != "" {
+			t.Fatalf("commits pushed before the branch was deleted: %q, %v", lost, err)
+		}
+		runGit(t, spec.Path, "commit", "-q", "--allow-empty", "-m", "three")
+		if lost, _ := Unpushed(spec); !strings.Contains(lost, "1 commit") {
+			t.Fatalf("a commit made since: %q", lost)
+		}
+		runGit(t, spec.Path, "push", "-q", "origin", branch)
+		log.Reset()
+		if _, err := Setup(spec); err != nil {
+			t.Fatal(err)
+		}
+		if !refExists(spec.Root, tracking) || strings.Contains(log.String(), "is gone") {
+			t.Fatalf("setup took the branch pushed again for a deleted one: %s", log)
+		}
+	})
+
+	t.Run("without the local branch", func(t *testing.T) {
+		spec, log := start(t)
+		if err := Remove(spec); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, spec.Root, "branch", "-q", "-D", branch)
+		if _, err := Setup(spec); err != nil {
+			t.Fatal(err)
+		}
+		if got, base := rev(t, spec.Path, "HEAD"), rev(t, spec.Root, "origin/main"); got != base {
+			t.Fatalf("the worktree starts from %s; want the base branch's %s", got, base)
+		}
+		if refExists(spec.Root, tracking) || !strings.Contains(log.String(), "is gone") {
+			t.Fatalf("the deleted branch's tracking ref is still there, or setup didn't say: %s", log)
+		}
+		if !refExists(spec.Root, "refs/remotes/origin/mine") {
+			t.Fatal("setup dropped another branch's tracking ref")
+		}
+	})
+
+	t.Run("when the remote can't be reached", func(t *testing.T) {
+		spec, log := start(t)
+		runGit(t, spec.Root, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "nowhere.git"))
+		if _, err := Setup(spec); err != nil {
+			t.Fatal(err)
+		}
+		// The lookup failing on its own, after a fetch that worked.
+		spec.dropDeleted()
+		if !refExists(spec.Root, tracking) || strings.Contains(log.String(), "is gone") {
+			t.Fatalf("setup took a failed lookup for a deleted branch: %s", log)
+		}
+	})
+}
