@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.3](https://github.com/Oddsworth/open-supervisor/compare/v1.12.2...v1.12.3) (2026-12-29)
+
+### Bug Fixes
+
+* **engine:** hold a new agent task while a disk is short of space ([#192](https://github.com/Oddsworth/open-supervisor/issues/192)) ([8090307](https://github.com/Oddsworth/open-supervisor/commit/809030762ff47b615ef4c76c5a6ef31329f4a547))
+* **engine:** tell a building agent when a check that started after the pass finishes ([#190](https://github.com/Oddsworth/open-supervisor/issues/190)) ([4e279e4](https://github.com/Oddsworth/open-supervisor/commit/4e279e436cbe0e807ef3ece5d907f3412b7347f0))
+* **worktree:** notice when an issue's branch was deleted on the remote ([#194](https://github.com/Oddsworth/open-supervisor/issues/194)) ([121c6e4](https://github.com/Oddsworth/open-supervisor/commit/121c6e4518be8ae8507f5d0c7aca08a8d34fa7e8))
+
 ## [1.12.2](https://github.com/Oddsworth/open-supervisor/compare/v1.12.1...v1.12.2) (2026-12-24)
 
 ### Bug Fixes
