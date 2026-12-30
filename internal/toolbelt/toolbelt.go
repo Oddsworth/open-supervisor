@@ -314,7 +314,16 @@ func contextCmd(f *flags) *cobra.Command {
 	}
 }
 
-func printComments(out io.Writer, comments []core.Comment) {
+// Agents run several commands at once and read their output as one text, so whatever a command prints
+// after a person's words must not read as more of them: an empty result is a bracketed statement about
+// the thing asked for, and a thread closes with a line that says it has ended.
+const (
+	noPRs      = "(this issue has no pull requests)"
+	noInflight = "(the supervisor has no other issues in flight)"
+)
+
+// printComments prints a thread's comments and closes it with a line naming what ended (an issue or PR).
+func printComments(out io.Writer, of string, comments []core.Comment) {
 	for _, c := range comments {
 		who := c.Author
 		if c.Agent != nil {
@@ -338,6 +347,14 @@ func printComments(out io.Writer, comments []core.Comment) {
 		}
 		fmt.Fprintf(out, "\n--- %s · %s · %s · id %s\n%s\n%s\n", who, c.At.Local().Format("2006-01-02 15:04"), where, c.ID, c.URL, strings.TrimSpace(c.Body))
 	}
+	count := fmt.Sprintf("%d comments", len(comments))
+	switch len(comments) {
+	case 0:
+		count = "no comments"
+	case 1:
+		count = "1 comment"
+	}
+	fmt.Fprintf(out, "\n--- end of %s (%s) ---\n", of, count)
 }
 
 func issueCmd(f *flags) *cobra.Command {
@@ -372,7 +389,7 @@ func issueCmd(f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printComments(out, comments)
+			printComments(out, "issue "+s.key, comments)
 			return nil
 		},
 	}
@@ -691,7 +708,7 @@ func prCmd(f *flags) *cobra.Command {
 				return err
 			}
 			if len(prs) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "no PRs yet")
+				fmt.Fprintln(cmd.OutOrStdout(), noPRs)
 			}
 			for _, pr := range prs {
 				fmt.Fprintf(cmd.OutOrStdout(), "#%d\t%s\t%s\t%s\t%s\n", pr.ID, pr.State, pr.Branch, pr.Title, pr.URL)
@@ -724,7 +741,7 @@ func prCmd(f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			printComments(out, comments)
+			printComments(out, fmt.Sprintf("PR #%d", pr.ID), comments)
 			return nil
 		},
 	}
@@ -1477,7 +1494,7 @@ func inflightCmd(f *flags) *cobra.Command {
 			}
 			data, err := os.ReadFile(filepath.Join(s.b.StateDir, "inflight.md"))
 			if errors.Is(err, os.ErrNotExist) || len(strings.TrimSpace(string(data))) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "nothing else in flight")
+				fmt.Fprintln(cmd.OutOrStdout(), noInflight)
 				return nil
 			}
 			if err != nil {

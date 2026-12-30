@@ -159,7 +159,11 @@ func taskCmd(f *flags) *cobra.Command {
 			}
 			_ = w.Flush()
 			if n == 0 {
-				fmt.Fprintln(out, "no tasks")
+				of := "issue"
+				if all {
+					of = "project"
+				}
+				fmt.Fprintf(out, "(this %s has no tasks)\n", of)
 			}
 			fmt.Fprintf(out, "records: %s\n", engine.TasksDir(s.b.StateDir))
 			return nil
