@@ -148,6 +148,9 @@ type PR struct {
 	BaseSHA string  `json:"baseSha,omitempty"` // the base branch's head the host last merged the PR against
 	Body    string  `json:"body,omitempty"`
 	URL     string  `json:"url,omitempty"`
+	// ClosedAt is when it merged or closed, or the latest that can have been when the host doesn't say exactly.
+	// Zero while it is open, or when the host gives no time.
+	ClosedAt time.Time `json:"closedAt,omitzero"`
 	// Mergeable is whether the PR merges cleanly into its base. Hosts work it out lazily, and a list of PRs
 	// doesn't carry it, so it is often unknown.
 	Mergeable Mergeable `json:"mergeable,omitempty"`

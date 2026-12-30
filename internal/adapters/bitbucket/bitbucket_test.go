@@ -115,7 +115,7 @@ func TestPRsFor(t *testing.T) {
 		if len(q["state"]) != 4 {
 			t.Errorf("states: %v", q["state"])
 		}
-		pr := map[string]any{"id": 4, "state": "MERGED", "title": "Fix", "description": "PROJ-1",
+		pr := map[string]any{"id": 4, "state": "MERGED", "title": "Fix", "description": "PROJ-1", "updated_on": "2026-10-20T12:00:00.123456+00:00",
 			"source": map[string]any{"branch": map[string]string{"name": "agent/issue-PROJ-1"}, "commit": map[string]string{"hash": "abc123def456"}}}
 		if strings.Contains(q.Get("q"), "description") {
 			pr = map[string]any{"id": 6, "state": "DECLINED", "description": "about PROJ-1",
@@ -129,6 +129,9 @@ func TestPRsFor(t *testing.T) {
 	}
 	if len(prs) != 2 || prs[0].State != core.PRMerged || prs[0].HeadSHA != "abc123def456" || prs[1].State != core.PRClosed {
 		t.Fatalf("prs: %+v", prs)
+	}
+	if prs[0].ClosedAt.IsZero() || !prs[1].ClosedAt.IsZero() {
+		t.Errorf("closed at %s and %s, want a time and none", prs[0].ClosedAt, prs[1].ClosedAt)
 	}
 	if queries[0] != `source.branch.name="agent/issue-PROJ-1"` || queries[1] != `description ~ "PROJ-1"` {
 		t.Errorf("queries: %q", queries)
