@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Oddsworth/open-supervisor/internal/adapter"
 	"github.com/Oddsworth/open-supervisor/internal/core"
 	"github.com/Oddsworth/open-supervisor/internal/engine"
 )
@@ -21,6 +22,7 @@ const conditionsHelp = `Conditions (any one of them ends the wait; with --all, o
   issue:<key>[:closed]       the issue closes
   issue:<key>:<state>        the agent on the issue ends a turn in building, review, help, done or finished
   job:<name>                 the next run of the project's job ends
+For a held issue, <key> is what issue create printed (scheduled#77) or the issue's link; the wait follows it when it is opened under a new key.
 Put <project>/ before the number, key or name for another project under the same supervisor: pr:club/88:merged.`
 
 func waitCmd(f *flags) *cobra.Command {
@@ -147,6 +149,10 @@ func (s *session) holdFor(ctx context.Context, conds []string, all bool, until s
 		h.Until = &at
 	}
 	for _, arg := range conds {
+		arg, err := s.shortCond(arg)
+		if err != nil {
+			return h, err
+		}
 		c, err := core.ParseCond(arg)
 		if err != nil {
 			return h, err
@@ -174,6 +180,57 @@ func (s *session) holdFor(ctx context.Context, conds []string, all bool, until s
 		return h, err
 	}
 	return h, nil
+}
+
+// shortCond is a condition on an issue named in full (owner/repo#12) or by its link, with the issue's key in its
+// place, which is what a wait's marker carries. Any other condition is returned as it is.
+func (s *session) shortCond(arg string) (string, error) {
+	kind, ref, ok := strings.Cut(strings.TrimSpace(arg), ":")
+	if !ok || !strings.EqualFold(kind, string(core.CondIssue)) {
+		return arg, nil
+	}
+	on := ""
+	if i := strings.LastIndex(ref, ":"); i >= 0 && !strings.Contains(ref[i:], "/") {
+		ref, on = ref[:i], ref[i:]
+	}
+	if !strings.Contains(ref, "/") {
+		return arg, nil
+	}
+	if key, ok := keyIn(s.b, ref); ok {
+		return kind + ":" + key + on, nil
+	}
+	for _, p := range s.cfg.Projects {
+		full, ok := strings.CutPrefix(ref, p.Name+"/")
+		if !ok || !strings.Contains(full, "/") {
+			continue
+		}
+		b, err := bind(s.cfg, p)
+		if err != nil {
+			return "", err
+		}
+		if key, ok := keyIn(b, full); ok {
+			return kind + ":" + p.Name + "/" + key + on, nil
+		}
+	}
+	if strings.Contains(ref, "://") {
+		return "", fmt.Errorf("%s isn't an issue in this project's trackers; for another project's, put <project>/ before the link", ref)
+	}
+	return arg, nil
+}
+
+// keyIn is the key of the issue ref names in full or by its link, in a project's own tracker or its scheduled one.
+func keyIn(b *engine.Bound, ref string) (string, bool) {
+	if namer, ok := b.Tracker.(adapter.IssueNamer); ok {
+		if key, ok := namer.KeyIn(ref); ok {
+			return key, true
+		}
+	}
+	if namer, ok := b.Scheduled.(adapter.IssueNamer); ok {
+		if key, ok := namer.KeyIn(ref); ok {
+			return engine.HeldKey(key), true
+		}
+	}
+	return "", false
 }
 
 // warnHold tells the agent when a comment carries a wait the supervisor won't act on as written.
@@ -225,12 +282,17 @@ func (s *session) checkCond(ctx context.Context, c core.Cond) error {
 			return alreadyMet(fmt.Sprintf("PR #%d is already %s", id, pr.State))
 		}
 	case core.CondIssue:
-		issue, err := b.Tracker.Issue(ctx, c.Ref)
+		tracker, key, err := engine.TrackerFor(b.Tracker, b.Scheduled, c.Ref)
+		if err != nil {
+			return err
+		}
+		issue, err := tracker.Issue(ctx, key)
 		if err != nil {
 			return fmt.Errorf("%s: couldn't read issue %s: %w", c, c.Ref, err)
 		}
 		if !issue.Open && c.On == "closed" {
-			// One transferred elsewhere isn't open here either, but its work may be still to come.
+			// One transferred elsewhere, or a held one that has started, isn't open here either, but its work may
+			// be still to come.
 			closed, err := engine.IssueClosed(ctx, b.Tracker, b.Scheduled, c.Ref)
 			if err != nil {
 				return fmt.Errorf("%s: couldn't read issue %s: %w", c, c.Ref, err)

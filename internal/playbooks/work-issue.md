@@ -16,9 +16,9 @@ The project may use GitHub, Bitbucket, Jira or something else; you don't need to
 | Command | Does |
 | --- | --- |
 | `$OPEN_SUPERVISOR agent context` | the project, issue, branch, worktree, base branch, remote and where the rules are |
-| `$OPEN_SUPERVISOR agent issue view` | the issue and every comment on it (`--issue` with another's key, or with the link `issue create` printed for a held one, reads that instead) |
+| `$OPEN_SUPERVISOR agent issue view` | the issue and every comment on it (`--issue` with another's key, or with the key or link `issue create` printed for a held one, reads that instead) |
 <!-- direct -->
-| `$OPEN_SUPERVISOR agent issue comment [--edit <comment>] <file>` | comment on the issue (`--issue <key>` for another agent's issue; for a held one, use the link `issue create` printed); `--edit` with a comment's id or link replaces the text of one you posted |
+| `$OPEN_SUPERVISOR agent issue comment [--edit <comment>] <file>` | comment on the issue (`--issue <key>` for another agent's issue; for a held one, use the key or link `issue create` printed); `--edit` with a comment's id or link replaces the text of one you posted |
 <!-- ambient -->
 | `$OPEN_SUPERVISOR agent issue comment [--edit <comment>] <file>` | comment on the issue; `--edit` with a comment's id or link replaces the text of one you posted |
 <!-- end -->
@@ -61,7 +61,7 @@ Write `<project>/` before the number, key or name for another project under the 
 
 The supervisor wakes you with what happened (or that the time came first). Comments and check results still reach you in the meantime, and the wait carries on after those turns. A new `wait` replaces the last one, and `agent wait --cancel <file>` drops it. End the turn with the state the work is in (`review` if the owner has something to look at, else `done`). Don't use this to wait for your own PR's checks, its preview, its merge or a reply: the supervisor already resumes you for those.
 
-When follow-up work shouldn't start yet (wave 2 once wave 1 merges, a check once a job has run), open it now with the same conditions: `agent issue create --title <t> --wait pr:1257:merged <file>`. The supervisor holds it and starts it when the condition is met, so nobody has to remember to open it later. Several `--wait` are any of them: for work that needs several things done first, add `--all` (`--wait issue:2307 --wait issue:2308 --all`). It prints the new issue's key first, so a later step can wait on that one in turn (`--wait issue:<key>:closed`).
+When follow-up work shouldn't start yet (wave 2 once wave 1 merges, a check once a job has run), open it now with the same conditions: `agent issue create --title <t> --wait pr:1257:merged <file>`. The supervisor holds it and starts it when the condition is met, so nobody has to remember to open it later. Several `--wait` are any of them: for work that needs several things done first, add `--all` (`--wait issue:2307 --wait issue:2308 --all`). It prints the new issue's key first, so a later step can wait on that one in turn (`--wait issue:<key>:closed`). Use the key exactly as printed: a held issue's can start with `scheduled#` (`--wait issue:scheduled#77:closed`), and a bare `77` would be a different issue. Its link works too. The wait follows the issue when it starts and gets a new key.
 
 ## Long tasks
 

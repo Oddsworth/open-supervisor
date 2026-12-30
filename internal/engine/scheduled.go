@@ -34,6 +34,23 @@ func heldKey(key string) string { return heldPrefix + key }
 // heldIssue is a scheduled record's key in the scheduled tracker; ok is false for the project's own issues.
 func heldIssue(key string) (string, bool) { return strings.CutPrefix(key, heldPrefix) }
 
+// HeldKey is how an issue in a project's scheduled tracker is named, to agents and in waits: scheduled#77, so it
+// can't be taken for the project's own #77.
+func HeldKey(key string) string { return heldKey(key) }
+
+// TrackerFor is which of a project's trackers holds the issue a key names, with its key there: scheduled#77 is in
+// the scheduled one (nil when the project has none), and any other key in its own.
+func TrackerFor(tracker, scheduled adapter.Tracker, key string) (adapter.Tracker, string, error) {
+	n, held := heldIssue(key)
+	switch {
+	case !held:
+		return tracker, key, nil
+	case scheduled == nil:
+		return nil, "", fmt.Errorf("%s: the project has no scheduled tracker", key)
+	}
+	return scheduled, n, nil
+}
+
 // trackerFor is the tracker an issue is in, and its key there.
 func (p *Project) trackerFor(key string) (adapter.Tracker, string) {
 	if k, ok := heldIssue(key); ok && p.Scheduled != nil {
@@ -89,8 +106,8 @@ func (p *Project) reconcileScheduled() {
 }
 
 // onScheduledSignal takes the scheduled tracker's signals. Deliveries can arrive late or out of order, so each
-// only says which issue to read again. Its events run no jobs, and closing an issue there meets no waits: those
-// name the project's own issues.
+// only says which issue to read again. Its events run no jobs. Closing an issue there may mean only that it was
+// opened in the project's tracker, so a wait on it is read at the reconcile, not met here.
 func (p *Project) onScheduledSignal(sig core.Signal) {
 	switch sig.Type {
 	case core.SigPing:

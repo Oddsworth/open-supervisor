@@ -139,3 +139,19 @@ func TestMeets(t *testing.T) {
 		t.Error("the wrong state")
 	}
 }
+
+func TestWaitOnAHeldIssueReadsBackAndSaysWhatItWasOpenedAs(t *testing.T) {
+	c, err := ParseCond("issue:club/scheduled#77")
+	if err != nil || c != (Cond{Kind: CondIssue, Project: "club", Ref: "scheduled#77", On: "closed"}) {
+		t.Fatalf("got %+v %v", c, err)
+	}
+	if err := (Hold{Conds: []Cond{c}}).Readable(); err != nil {
+		t.Error(err)
+	}
+	if c.Meets(Fact{Kind: CondIssue, Project: "club", Ref: "77", On: "closed"}, "web") {
+		t.Error("the project's own #77 met it")
+	}
+	if got := (Fact{Kind: CondIssue, Project: "club", Ref: "90", On: "closed"}).Describe(c); got != "#90 (opened for scheduled#77) in club was closed" {
+		t.Errorf("described as %q", got)
+	}
+}

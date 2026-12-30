@@ -135,16 +135,21 @@ func (s *session) tracker(upstream bool) (adapter.Tracker, error) {
 }
 
 // issueIn is the tracker that holds the issue --issue names, with its key there: a bare key is in the project's
-// own tracker, and a full name (owner/repo#12) or a link may also be in its scheduled one, where held issues
-// wait. With upstream, the trackers are open-supervisor's.
+// own tracker, scheduled#12 is in its scheduled one, where held issues wait, and a full name (owner/repo#12) or a
+// link may be in either. With upstream, the trackers are open-supervisor's.
 func (s *session) issueIn(upstream bool) (adapter.Tracker, string, error) {
 	own, err := s.tracker(upstream)
 	if err != nil {
 		return nil, "", err
 	}
 	trackers := []adapter.Tracker{own}
-	if !upstream && s.b.Scheduled != nil {
-		trackers = append(trackers, s.b.Scheduled)
+	if !upstream {
+		if t, key, err := engine.TrackerFor(own, s.b.Scheduled, s.key); err != nil || key != s.key {
+			return t, key, err
+		}
+		if s.b.Scheduled != nil {
+			trackers = append(trackers, s.b.Scheduled)
+		}
 	}
 	var names []string
 	for _, t := range trackers {
@@ -380,7 +385,7 @@ func issueCmd(f *flags) *cobra.Command {
 	comment := &cobra.Command{
 		Use:   "comment [--edit <comment>] <file|->",
 		Short: "Post a comment on the issue (or, with --issue, on another agent's issue; with --upstream, on open-supervisor's); --edit replaces the text of one you posted",
-		Long: "Post a comment on the issue, or on another with --issue: its key, or its link (as issue create prints it) for a held issue in the project's scheduled tracker. " +
+		Long: "Post a comment on the issue, or on another with --issue: its key, or for a held issue the key (scheduled#12) or link issue create printed. " +
 			"With --upstream, --issue is one of open-supervisor's. --edit replaces the text of a comment you posted instead.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -522,9 +527,13 @@ func issueCmd(f *flags) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if held && s.b.Scheduled != nil {
+				// Its bare key would name the project's own issue with that number.
+				issue.Key = engine.HeldKey(issue.Key)
+			}
 			line := openedLine(issue, held, h)
 			if held && s.b.Scheduled != nil {
-				line += "; it waits in " + s.b.Scheduled.Describe() + " and is opened in the project's tracker, with a new key, when it starts"
+				line += "; it waits in " + s.b.Scheduled.Describe() + " and is opened in the project's tracker, with a new key, when it starts (a wait on this one follows it there)"
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), line)
 			return nil

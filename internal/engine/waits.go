@@ -232,9 +232,45 @@ func (p *Project) meet(f core.Fact) {
 				p.met(r, c, f)
 				break
 			}
+			if p.meetsHeld(c, f) {
+				// Reading where the held issue is now took a while: the wait may have changed since.
+				if now := p.Store.Get(r.Key); now != nil && slices.Contains(now.Waits, c) {
+					p.met(now, c, f)
+				}
+				break
+			}
 		}
 	}
 	p.hub.schedule()
+}
+
+// meetsHeld reports whether a fact about one of a project's own issues ends a wait on a held one, because the
+// held one was opened as that issue.
+func (p *Project) meetsHeld(c core.Cond, f core.Fact) bool {
+	if _, held := heldIssue(c.Ref); !held || c.Kind != core.CondIssue || f.Kind != core.CondIssue || c.On != f.On || !strings.EqualFold(c.In(p.Name), f.Project) {
+		return false
+	}
+	owner := p.owner(c)
+	if owner == nil {
+		return false
+	}
+	ctx, cancel := ctxTimeout(time.Minute)
+	defer cancel()
+	_, key, err := follow(ctx, owner.Tracker, owner.Scheduled, c.Ref)
+	if err != nil {
+		// The reconcile reads it later.
+		p.callFailed(err, "couldn't read where %s is now", c.Ref)
+		return false
+	}
+	return strings.EqualFold(key, f.Ref)
+}
+
+// owner is the project a condition is about, nil when the supervisor doesn't run it.
+func (p *Project) owner(c core.Cond) *Project {
+	if name := c.In(p.Name); name != p.Name {
+		return p.hub.peer(name)
+	}
+	return p
 }
 
 // met wakes an issue whose wait on c the fact f has met. On an all-of wait it only crosses c off, until the
@@ -343,11 +379,9 @@ func (p *Project) checkWaits(key string) {
 
 // poll reads whether one condition has been met, and what met it.
 func (p *Project) poll(ctx context.Context, r *store.Record, c core.Cond) (core.Fact, bool) {
-	owner := p
-	if name := c.In(p.Name); name != p.Name {
-		if owner = p.hub.peer(name); owner == nil {
-			return core.Fact{}, false
-		}
+	owner := p.owner(c)
+	if owner == nil {
+		return core.Fact{}, false
 	}
 	f := core.Fact{Kind: c.Kind, Project: owner.Name, Ref: c.Ref}
 	after := func(t *time.Time) bool { return t != nil && (r.WaitSince == nil || t.After(*r.WaitSince)) }
@@ -363,14 +397,22 @@ func (p *Project) poll(ctx context.Context, r *store.Record, c core.Cond) (core.
 		return f, pr.State != core.PROpen
 	case core.CondIssue:
 		f.On = c.On
-		if c.On == "closed" {
-			closed, err := IssueClosed(ctx, owner.Tracker, owner.Scheduled, c.Ref)
+		key := c.Ref
+		if _, held := heldIssue(c.Ref); held || c.On == "closed" {
+			issue, now, err := follow(ctx, owner.Tracker, owner.Scheduled, c.Ref)
 			if err != nil {
 				p.callFailed(err, "%s: couldn't read %s, which it waits on", p.ref(r.Key), p.ref(c.Ref))
+				return f, false
 			}
-			return f, closed
+			if held && now != "" {
+				f.Ref = now
+			}
+			if c.On == "closed" {
+				return f, over(issue)
+			}
+			key = now
 		}
-		o := owner.Store.Get(c.Ref)
+		o := owner.Store.Get(key)
 		return f, o != nil && o.LastTurn != nil && after(o.LastTurn.EndedAt) && string(o.State) == c.On
 	case core.CondJob:
 		if owner.Jobs == nil {
@@ -387,47 +429,63 @@ func (p *Project) poll(ctx context.Context, r *store.Record, c core.Cond) (core.
 	return f, false
 }
 
-// maxMoves bounds how many times IssueClosed follows an issue from one tracker to the other.
+// maxMoves bounds how many times follow follows an issue from one tracker to the other.
 const maxMoves = 10
 
 // IssueClosed reports whether an issue of a project has closed, as a wait means it: its work is over, wherever
-// it is now. An issue transferred to the scheduled tracker (nil when the project has none) is followed there,
-// then to the issue opened for it in the project's own tracker once its hold is over. One transferred to a
-// repository the project doesn't use counts as closed when it is closed there.
+// it is now (see follow). One transferred to a repository the project doesn't use counts as closed when it is
+// closed there.
 func IssueClosed(ctx context.Context, tracker, scheduled adapter.Tracker, key string) (bool, error) {
-	in, held := tracker, false // held: in is the scheduled tracker
+	issue, _, err := follow(ctx, tracker, scheduled, key)
+	return err == nil && over(issue), err
+}
+
+// over reports whether the work on an issue follow found is over.
+func over(issue core.Issue) bool {
+	if issue.Moved != nil {
+		return !issue.Moved.Open
+	}
+	return !issue.Open
+}
+
+// follow finds where an issue of a project is now, and its key there. key can name one in the scheduled tracker
+// (scheduled#77; nil when the project has none). An issue transferred between the two trackers is followed, and a
+// held one whose hold is over is followed to the issue opened for it in the project's own tracker. One
+// transferred to a repository the project doesn't use has no key, and says in Moved where it went.
+func follow(ctx context.Context, tracker, scheduled adapter.Tracker, key string) (core.Issue, string, error) {
 	for range maxMoves {
-		issue, err := in.Issue(ctx, key)
+		in, n, err := TrackerFor(tracker, scheduled, key)
 		if err != nil {
-			return false, err
+			return core.Issue{}, "", err
+		}
+		_, held := heldIssue(key)
+		issue, err := in.Issue(ctx, n)
+		if err != nil {
+			return core.Issue{}, "", err
 		}
 		if m := issue.Moved; m != nil {
 			switch {
 			case strings.EqualFold(m.URL, tracker.IssueURL(m.Key)):
-				in, held = tracker, false
+				key = m.Key
 			case scheduled != nil && strings.EqualFold(m.URL, scheduled.IssueURL(m.Key)):
-				in, held = scheduled, true
+				key = heldKey(m.Key)
 			default:
-				return !m.Open, nil
+				return issue, "", nil
 			}
-			key = m.Key
 			continue
 		}
-		if issue.Open {
-			return false, nil
+		if issue.Open || !held {
+			return issue, key, nil
 		}
-		if !held {
-			return true, nil
-		}
-		comments, err := in.Comments(ctx, key, time.Time{})
+		comments, err := in.Comments(ctx, n, time.Time{})
 		if err != nil {
-			return false, err
+			return core.Issue{}, "", err
 		}
 		opened := openedAs(comments)
 		if opened == "" {
-			return true, nil // closed before it started
+			return issue, key, nil // closed before it started
 		}
-		in, held, key = tracker, false, opened
+		key = opened
 	}
-	return false, fmt.Errorf("it has moved more than %d times", maxMoves)
+	return core.Issue{}, "", fmt.Errorf("it has moved more than %d times", maxMoves)
 }
