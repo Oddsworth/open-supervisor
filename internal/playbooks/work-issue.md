@@ -45,6 +45,8 @@ The project may use GitHub, Bitbucket, Jira or something else; you don't need to
 
 A `<file>` can be `-` to read from stdin, e.g. `printf '…' | $OPEN_SUPERVISOR agent issue comment -`. Post every comment this way: it marks the comment as yours, so it is never handed back to you as news. To correct a comment you posted, use `--edit` rather than editing it some other way, which drops that mark. Use `git` itself for commits and pushes.
 
+To link a file in the repo from a comment or a PR body, push it and link it by commit (`…/blob/<sha>/<path>` on GitHub, with the full SHA), never by the issue's branch: the branch may be deleted when its PR merges, and every link to it then goes dead.
+
 Every turn starts in the project's main checkout. The project's own rules (`CLAUDE.md`, `AGENTS.md` or wherever `agent context` says) hold what is particular to it: what must pass before a PR, how to run its dev server and database, the checks its PRs get, whether and how to show a change in screenshots. Where they differ from this playbook, they win. A project can also keep additions to this playbook in `.open-supervisor/playbooks/work-issue.md`. The supervisor hands them to you with each turn, under "This project's additions to the playbook". Follow them as well as this playbook, never in place of it.
 
 ## Waiting
