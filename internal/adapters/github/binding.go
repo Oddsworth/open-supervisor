@@ -746,7 +746,7 @@ type commitStatus struct {
 }
 
 func (r *Repo) evaluate(runs []checkRun, statuses []commitStatus) core.Checks {
-	out := core.Checks{Complete: true}
+	out := core.Checks{Complete: true, Any: len(statuses) > 0}
 	failed := map[string]bool{}
 	for _, run := range runs {
 		state := "success"
@@ -754,6 +754,8 @@ func (r *Repo) evaluate(runs []checkRun, statuses []commitStatus) core.Checks {
 		case run.Status != "completed":
 			state = "pending"
 			out.Complete = false
+		case run.Conclusion == "skipped":
+			state = "skipped"
 		case badConclusions[run.Conclusion]:
 			state = "failure"
 			if !failed[run.Name] {
@@ -763,6 +765,7 @@ func (r *Repo) evaluate(runs []checkRun, statuses []commitStatus) core.Checks {
 		case run.Conclusion == "success" && run.DetailsURL != "" && r.c.preview.MatchString(run.Name):
 			out.Preview = run.DetailsURL
 		}
+		out.Any = out.Any || state != "skipped"
 		link := run.HTMLURL
 		if link == "" {
 			link = run.DetailsURL
@@ -788,7 +791,6 @@ func (r *Repo) evaluate(runs []checkRun, statuses []commitStatus) core.Checks {
 		}
 		out.Runs = append(out.Runs, core.CheckRun{Name: s.Context, State: state, URL: s.TargetURL})
 	}
-	out.Any = len(runs)+len(statuses) > 0
 	out.Complete = out.Complete && out.Any
 	return out
 }

@@ -30,7 +30,8 @@ type Event struct {
 	Failed  []string  `json:"failed,omitempty"`
 	Missing []string  `json:"missing,omitempty"` // checks: required ones that never reported
 	Preview string    `json:"preview,omitempty"`
-	None    bool      `json:"none,omitempty"` // checks: nothing ran on the commit at all
+	None    bool      `json:"none,omitempty"`    // checks: nothing ran on the commit at all
+	Skipped bool      `json:"skipped,omitempty"` // checks, with None: there were some, all skipped
 	// Conflicts, on checks that never reported: the PR conflicts with its base, which is why they didn't run.
 	Conflicts bool `json:"conflicts,omitempty"`
 	// StackedOn, with Conflicts: the open PR the branch is built on, which conflicts with the base itself.
@@ -131,6 +132,9 @@ func conflictChecks(base string, stackedOn int) string {
 
 const missingAdvice = "The PR can't merge without them. A deploy service can queue a build behind an earlier one without reporting anything on the commit, so first look at its deploy list for this commit: another push would only queue another build. If it is queued or building, end the turn with `building`: you'll hear when it reports. If it never started, find out why (a `[skip …]` in the PR title or a commit message stops some deploys) and start it, often with a new push; if it shouldn't run on this PR, say so in your report."
 
+// lateAdvice goes with a result that has no preview: one can be queued without a check to show for it yet.
+const lateAdvice = "If a check you expect hasn't started yet (a queued deploy preview, say), end the turn with `building` and you'll hear when it finishes: no need for a wait of your own."
+
 // Render is the events block an agent reads at the start of a turn. Replies go through the supervisor's own
 // agent commands, so the instructions are the same whatever tracker or code host the project uses.
 func Render(events []Event) string {
@@ -175,12 +179,16 @@ func Render(events []Event) string {
 					s = fmt.Sprintf("### Required checks never reported on PR #%d at %s: %s", e.PR, short(e.SHA), strings.Join(e.Missing, ", "))
 				}
 				parts = append(parts, s+"\n"+conflictChecks(e.Base, e.StackedOn))
+			case e.None && e.Skipped:
+				parts = append(parts, fmt.Sprintf("### No checks ran on PR #%d at %s\nEvery check on it was skipped: treat the PR as checked once what the project's rules say must pass has passed locally.", e.PR, short(e.SHA)))
 			case e.None:
 				parts = append(parts, fmt.Sprintf("### No checks ran on PR #%d at %s\nThe repo has no CI or deploy previews: treat the PR as checked once what the project's rules say must pass has passed locally.", e.PR, short(e.SHA)))
 			case e.Passed:
 				s := fmt.Sprintf("### Checks passed on PR #%d at %s", e.PR, short(e.SHA))
 				if e.Preview != "" {
 					s += "\nPreview: " + e.Preview
+				} else {
+					s += "\n" + lateAdvice
 				}
 				parts = append(parts, s)
 			case len(e.Failed) == 0:
@@ -192,6 +200,8 @@ func Render(events []Event) string {
 				}
 				if len(e.Missing) > 0 {
 					s += fmt.Sprintf("\nThese required checks haven't reported either: %s. %s", strings.Join(e.Missing, ", "), missingAdvice)
+				} else if e.Preview == "" {
+					s += "\n" + lateAdvice
 				}
 				parts = append(parts, s)
 			}

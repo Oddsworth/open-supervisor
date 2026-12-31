@@ -1408,8 +1408,9 @@ func (p *Project) evaluateChecks(sha string) {
 	if late && len(missing) > 0 {
 		return
 	}
-	// A repo with no CI never reports anything, and a required check can be skipped (a deploy's "[skip …]"):
-	// after a while, say so rather than wait, or count what never ran as a pass.
+	// A repo with no CI never reports anything, nor does a head whose every check was skipped, and a required check
+	// can be held back (a deploy's "[skip …]"): after a while, say so rather than wait, or count what never ran as
+	// a pass.
 	waited := time.Since(headAt) > time.Duration(p.hub.settings().NoChecksMinutes)*time.Minute
 	if len(result.Failed) == 0 && (!result.Any || len(missing) > 0) && !waited {
 		return
@@ -1443,10 +1444,7 @@ func (p *Project) evaluateChecks(sha string) {
 		}
 		fresh = true
 		x.ChecksReported = sha
-		x.ChecksSeen = make([]string, 0, len(result.Runs))
-		for _, run := range result.Runs {
-			x.ChecksSeen = append(x.ChecksSeen, run.Name)
-		}
+		x.ChecksSeen = result.Ran()
 		// Watched even beside a failure, since the agent is told it will hear. A conflict's checks start on a new head.
 		x.ChecksMissing = nil
 		if !conflicts {
@@ -1459,7 +1457,7 @@ func (p *Project) evaluateChecks(sha string) {
 	if !fresh {
 		return
 	}
-	p.enqueue(r.Key, core.Event{Type: core.EvChecks, PR: pr, SHA: sha, Passed: len(result.Failed) == 0 && len(missing) == 0 && !conflicts, Failed: result.Failed, Missing: missing, Preview: result.Preview, None: none, Conflicts: conflicts, StackedOn: stacked, Base: view.Base, At: time.Now().UTC()})
+	p.enqueue(r.Key, core.Event{Type: core.EvChecks, PR: pr, SHA: sha, Passed: len(result.Failed) == 0 && len(missing) == 0 && !conflicts, Failed: result.Failed, Missing: missing, Preview: result.Preview, None: none, Skipped: none && len(result.Runs) > 0, Conflicts: conflicts, StackedOn: stacked, Base: view.Base, At: time.Now().UTC()})
 }
 
 // rerunning watches a head whose checks were already reported again once they are under way afresh, so an agent
@@ -1472,10 +1470,11 @@ func (p *Project) rerunning(r *store.Record, sha string) {
 	})
 }
 
-// unseenCheck reports whether the head has a check that wasn't there when its checks were last reported. A record
-// from before the seen checks were kept has none to compare with, so nothing on it counts as new.
+// unseenCheck reports whether the head has a check that hadn't run when its checks were last reported. A skipped
+// one isn't news. A record from before the seen checks were kept has none to compare with, so nothing on it
+// counts as new.
 func unseenCheck(r *store.Record, c core.Checks) bool {
-	return r.ChecksSeen != nil && slices.ContainsFunc(c.Runs, func(run core.CheckRun) bool { return !slices.Contains(r.ChecksSeen, run.Name) })
+	return r.ChecksSeen != nil && slices.ContainsFunc(c.Ran(), func(name string) bool { return !slices.Contains(r.ChecksSeen, name) })
 }
 
 // requiredChecks are the checks the PR's base branch requires, when the code host has such a thing.
