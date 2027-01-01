@@ -240,3 +240,22 @@ func TestCheckState(t *testing.T) {
 		}
 	}
 }
+
+// Agents read a thread and the next command's output as one text, so the thread has to say where it ends.
+func TestPrintCommentsMarksTheEnd(t *testing.T) {
+	c := core.Comment{ID: "1", Author: "alex", Body: "Looks good.\n"}
+	for _, tc := range []struct {
+		comments []core.Comment
+		end      string
+	}{
+		{nil, "\n--- end of issue 12 (no comments) ---\n"},
+		{[]core.Comment{c}, "Looks good.\n\n--- end of issue 12 (1 comment) ---\n"},
+		{[]core.Comment{c, c}, "Looks good.\n\n--- end of issue 12 (2 comments) ---\n"},
+	} {
+		var out strings.Builder
+		printComments(&out, "issue 12", tc.comments)
+		if !strings.HasSuffix(out.String(), tc.end) {
+			t.Errorf("%d comments: got %q, want it to end %q", len(tc.comments), out.String(), tc.end)
+		}
+	}
+}
