@@ -179,22 +179,34 @@ func (m Mergeable) Describe() string {
 // CheckRun is one check or commit status on a commit.
 type CheckRun struct {
 	Name  string `json:"name"`
-	State string `json:"state"` // pending, success, failure
+	State string `json:"state"` // pending, success, failure, or skipped: it was never going to run, so it says nothing of the commit
 	URL   string `json:"url,omitempty"`
 }
 
 // Checks is the combined state of every check on a commit.
 type Checks struct {
-	// Complete: every check has finished and at least one exists.
+	// Complete: every check has finished and at least one ran.
 	Complete bool `json:"complete"`
-	// Any: something at all is known about the commit.
+	// Any: at least one check ran or is running. Skipped ones don't count.
 	Any     bool       `json:"any"`
 	Failed  []string   `json:"failed,omitempty"`
 	Preview string     `json:"preview,omitempty"`
 	Runs    []CheckRun `json:"runs,omitempty"`
 }
 
-// Missing are the required checks that haven't reported on the commit at all.
+// Ran are the names of the checks that ran or are running, without the skipped ones.
+func (c Checks) Ran() []string {
+	out := make([]string, 0, len(c.Runs))
+	for _, r := range c.Runs {
+		if r.State != "skipped" {
+			out = append(out, r.Name)
+		}
+	}
+	return out
+}
+
+// Missing are the required checks that haven't reported on the commit at all. A skipped one has: the code host
+// lets the PR merge on it.
 func (c Checks) Missing(required []string) []string {
 	seen := map[string]bool{}
 	for _, r := range c.Runs {

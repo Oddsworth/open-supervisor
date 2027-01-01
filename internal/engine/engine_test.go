@@ -1254,6 +1254,92 @@ func TestCheckThatStartsAfterNoneReachesTheAgent(t *testing.T) {
 	})
 }
 
+// A skipped check says nothing of the commit: a head with only those waits for a real one, and one that turns up
+// after the pass isn't news. One that was skipped and then runs is.
+func TestSkippedChecksAreNotResults(t *testing.T) {
+	const sha = "a7b2c3d1234567890"
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome {
+		host.mu.Lock()
+		defer host.mu.Unlock()
+		host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: sha}
+		return core.Outcome{OK: true, Status: &core.Status{State: core.Building, Summary: "building", PRs: []int{42}}}
+	})
+	look := func(c core.Checks) {
+		host.mu.Lock()
+		host.checks[sha] = c
+		host.mu.Unlock()
+		p.evaluateChecks(sha)
+	}
+	ended := func(turns int) {
+		t.Helper()
+		waitFor(t, fmt.Sprintf("turn %d ended", turns), func() bool {
+			r := p.Store.Get("4")
+			return r.State == store.Building && r.HeadSHA == sha && r.Turns >= turns && r.LastTurn != nil && r.LastTurn.EndedAt != nil
+		})
+	}
+	quiet := func(turns int, why string) {
+		t.Helper()
+		time.Sleep(100 * time.Millisecond)
+		if got := len(agent.turns()); got != turns {
+			t.Fatalf("%d turns, want %d: %s", got, turns, why)
+		}
+	}
+	public := core.CheckRun{Name: "public", State: "skipped"}
+	test := core.CheckRun{Name: "test", State: "success"}
+	proof := core.CheckRun{Name: "Proof", State: "skipped"}
+	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+	p.reconcile()
+	ended(1)
+	look(core.Checks{Runs: []core.CheckRun{public}})
+	quiet(1, "only a skipped check has finished")
+	look(core.Checks{Complete: true, Any: true, Runs: []core.CheckRun{public, test}})
+	ended(2)
+	if body := agent.turns()[1].Body; !strings.Contains(body, "Checks passed on PR #42") {
+		t.Fatalf("passed turn:\n%s", body)
+	}
+	look(core.Checks{Complete: true, Any: true, Runs: []core.CheckRun{public, test, proof}})
+	quiet(2, "a check skipped after the pass isn't news")
+	proof.State = "success"
+	look(core.Checks{Complete: true, Any: true, Runs: []core.CheckRun{public, test, proof}})
+	ended(3)
+	quiet(3, "the check that ran after all is told once")
+}
+
+// A head whose every check was skipped is reported once the wait for checks is over, and not as a repo without CI.
+func TestOnlySkippedChecksAreReportedAfterTheWait(t *testing.T) {
+	const sha = "b7b2c3d1234567890"
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome {
+		host.mu.Lock()
+		defer host.mu.Unlock()
+		host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: sha}
+		host.checks[sha] = core.Checks{Runs: []core.CheckRun{{Name: "test", State: "skipped"}}}
+		return core.Outcome{OK: true, Status: &core.Status{State: core.Building, Summary: "building", PRs: []int{42}}}
+	})
+	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+	p.reconcile()
+	ended := func(turns int) func() bool {
+		return func() bool {
+			r := p.Store.Get("4")
+			return r.State == store.Building && r.HeadSHA == sha && r.Turns >= turns && r.LastTurn != nil && r.LastTurn.EndedAt != nil
+		}
+	}
+	waitFor(t, "building on the head", ended(1))
+	p.Store.Update("4", func(x *store.Record) {
+		old := time.Now().Add(-time.Hour)
+		x.HeadAt = &old
+	})
+	p.evaluateChecks(sha)
+	waitFor(t, "skipped turn ended", ended(2))
+	if body := agent.turns()[1].Body; !strings.Contains(body, "Every check on it was skipped") || strings.Contains(body, "no CI") {
+		t.Fatalf("skipped turn:\n%s", body)
+	}
+	p.evaluateChecks(sha)
+	time.Sleep(100 * time.Millisecond)
+	if got := len(agent.turns()); got != 2 {
+		t.Fatalf("%d turns: the skipped checks were already reported", got)
+	}
+}
+
 func TestConcurrencyCap(t *testing.T) {
 	release := make(chan struct{})
 	s, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome {

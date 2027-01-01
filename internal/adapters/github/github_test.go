@@ -123,6 +123,15 @@ func TestChecksEvaluation(t *testing.T) {
 	if pending.Complete || !pending.Any {
 		t.Errorf("pending %+v", pending)
 	}
+	skip := checkRun{Name: "public", Status: "completed", Conclusion: "skipped"}
+	skipped := rp.evaluate([]checkRun{skip}, nil)
+	if skipped.Complete || skipped.Any || len(skipped.Runs) != 1 || skipped.Runs[0].State != "skipped" || len(skipped.Missing([]string{"public"})) != 0 {
+		t.Errorf("only skipped %+v", skipped)
+	}
+	beside := rp.evaluate([]checkRun{skip, {Name: "test", Status: "completed", Conclusion: "success"}}, nil)
+	if !beside.Complete || !beside.Any || len(beside.Failed) != 0 {
+		t.Errorf("skipped beside a pass %+v", beside)
+	}
 	none := rp.evaluate(nil, nil)
 	if none.Complete || none.Any {
 		t.Errorf("none %+v", none)
