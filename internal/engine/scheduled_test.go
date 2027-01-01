@@ -267,6 +267,64 @@ func TestWaitForAnIssueToCloseFollowsItsTransfer(t *testing.T) {
 	}
 }
 
+// A wait on a held issue carries on with the issue opened for it, under its new key, and never takes the project's
+// own issue with the held one's number for it.
+func TestWaitOnAHeldIssueFollowsItWhenItIsOpened(t *testing.T) {
+	_, p := setup(t, func(spec adapter.TurnSpec, _ *fakeTurn) core.Outcome { return review("ok") })
+	sched := withScheduled(p)
+	sched.issues["77"] = &core.Issue{Key: "77", Title: "Wave 2", Open: true}
+	host.issues["77"] = &core.Issue{Key: "77", Title: "A blog post"}
+	since := time.Now()
+	for key, on := range map[string]string{"61": "closed", "62": "review"} {
+		p.Store.Create(key, "Wave 3", "https://fake/issues/"+key, "s")
+		p.Store.Update(key, func(r *store.Record) {
+			r.State, r.WaitSince = store.Scheduled, &since
+			r.Waits = []core.Cond{{Kind: core.CondIssue, Ref: "scheduled#77", On: on}}
+		})
+	}
+	fact := func(ref, on string) {
+		p.meet(core.Fact{Kind: core.CondIssue, Project: p.Name, Ref: ref, On: on})
+	}
+	waits := func(key string) int { return len(p.Store.Get(key).Waits) }
+	fact("77", "closed")
+	fact("77", "review")
+	p.checkWaits("61")
+	p.checkWaits("62")
+	if waits("61") != 1 || waits("62") != 1 {
+		t.Fatal("the project's own #77 ended a wait on the held one")
+	}
+	// It starts: it is opened here as #90, and the held issue closes.
+	sched.mu.Lock()
+	sched.issues["77"].Open = false
+	sched.comments["77"] = []core.Comment{{ID: "c1", Kind: core.OnIssue, Body: "Opened.\n\n<!-- openedAs: 90 -->", At: time.Now()}}
+	sched.mu.Unlock()
+	host.mu.Lock()
+	host.issues["90"] = &core.Issue{Key: "90", Title: "Wave 2", Open: true}
+	host.mu.Unlock()
+	p.checkWaits("61")
+	p.checkWaits("62")
+	fact("91", "review")
+	if waits("61") != 1 || waits("62") != 1 {
+		t.Fatal("a wait ended when the held issue started")
+	}
+	fact("90", "review")
+	if waits("61") != 1 || waits("62") != 0 {
+		t.Fatalf("after its agent reported: %d and %d waits left, want 1 and 0", waits("61"), waits("62"))
+	}
+	host.mu.Lock()
+	host.issues["90"].Open = false
+	host.mu.Unlock()
+	p.checkWaits("61")
+	if waits("61") != 0 {
+		t.Fatal("the wait outlived the issue")
+	}
+	waitFor(t, "told", func() bool {
+		return slices.ContainsFunc(agent.turns(), func(s adapter.TurnSpec) bool {
+			return strings.Contains(s.Body, "waiting for scheduled#77 to close. That has happened: #90 (opened for scheduled#77) was closed")
+		})
+	})
+}
+
 func TestIssueClosedAfterATransfer(t *testing.T) {
 	tracker, sched := newHost(), newHost()
 	sched.web = "https://sched"

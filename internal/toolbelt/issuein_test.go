@@ -23,6 +23,7 @@ func TestIssueInFindsTheTrackerTheIssueIsIn(t *testing.T) {
 		{ref: "PROJ-5", tracker: "me/site", key: "PROJ-5"},
 		{ref: "me/site#55", tracker: "me/site", key: "55"},
 		{ref: "me/site-scheduled#55", tracker: "me/site-scheduled", key: "55"},
+		{ref: "scheduled#55", tracker: "me/site-scheduled", key: "55"},
 		{ref: "me/other#55"},
 		{ref: "me/site-scheduled#55", noScheduled: true},
 	} {

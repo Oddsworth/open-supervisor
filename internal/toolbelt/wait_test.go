@@ -91,3 +91,54 @@ func TestLongWaitOnATimeAloneIsRefusedWithAScheduledTracker(t *testing.T) {
 		t.Errorf("with the limit raised to 100 hours: %v", err)
 	}
 }
+
+// siteTracker names its issues <name>#<key> or https://<name>/issues/<key>, and holds some.
+type siteTracker struct {
+	stubTracker
+	name string
+}
+
+func (t siteTracker) Describe() string { return t.name }
+
+func (t siteTracker) IssueURL(key string) string { return "https://" + t.name + "/issues/" + key }
+
+func (t siteTracker) KeyIn(ref string) (string, bool) {
+	if key, ok := strings.CutPrefix(ref, t.name+"#"); ok {
+		return key, true
+	}
+	return strings.CutPrefix(ref, "https://"+t.name+"/issues/")
+}
+
+func TestWaitOnAHeldIssueIsNotOnTheProjectsOwnWithItsNumber(t *testing.T) {
+	own := siteTracker{stubTracker{issues: map[string]core.Issue{"77": {Key: "77"}, "5": {Key: "5", Open: true}}}, "me/site"}
+	sched := siteTracker{stubTracker{issues: map[string]core.Issue{"77": {Key: "77", Open: true}}}, "me/site-scheduled"}
+	s := &session{b: &engine.Bound{Spec: &config.Project{Name: "web"}, Tracker: own, Scheduled: sched}, cfg: config.New("")}
+	ctx := context.Background()
+	for arg, want := range map[string]string{
+		"issue:scheduled#77:closed":                        "issue:scheduled#77:closed",
+		"issue:https://me/site-scheduled/issues/77":        "issue:scheduled#77:closed",
+		"issue:https://me/site-scheduled/issues/77:review": "issue:scheduled#77:review",
+		"issue:me/site-scheduled#77:closed":                "issue:scheduled#77:closed",
+		"issue:web/scheduled#77":                           "issue:scheduled#77:closed",
+		"issue:https://me/site/issues/5:closed":            "issue:5:closed",
+		"issue:me/site#5":                                  "issue:5:closed",
+	} {
+		h, err := s.holdFor(ctx, []string{arg}, false, "")
+		if err != nil || len(h.Conds) != 1 || h.Conds[0].String() != want {
+			t.Errorf("%s: got %+v %v, want %s", arg, h.Conds, err, want)
+		}
+	}
+	for arg, want := range map[string]string{
+		"issue:77":                              "already closed",
+		"issue:https://me/other/issues/77":      "isn't an issue in this project's trackers",
+		"issue:other/https://me/site/issues/77": "isn't an issue in this project's trackers",
+	} {
+		if _, err := s.holdFor(ctx, []string{arg}, false, ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", arg, err, want)
+		}
+	}
+	s.b.Scheduled = nil
+	if _, err := s.holdFor(ctx, []string{"issue:scheduled#77"}, false, ""); err == nil || !strings.Contains(err.Error(), "no scheduled tracker") {
+		t.Errorf("with no scheduled tracker: %v", err)
+	}
+}

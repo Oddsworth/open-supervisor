@@ -23,7 +23,7 @@ type Cond struct {
 	Kind CondKind `json:"kind"`
 	// Project is the project the PR, issue or job belongs to; empty is the waiting issue's own.
 	Project string `json:"project,omitempty"`
-	// Ref is the PR number, the issue key or the job name.
+	// Ref is the PR number, the issue key (scheduled#77 for one held in the scheduled tracker) or the job name.
 	Ref string `json:"ref"`
 	// On is what is waited for: merged or closed for a PR; closed or an agent state for an issue; empty for a job.
 	On string `json:"on,omitempty"`
@@ -196,10 +196,15 @@ func (f Fact) Describe(c Cond) string {
 		}
 		return fmt.Sprintf("PR #%s%s was %s", f.Ref, where, f.On)
 	case CondIssue:
-		if f.On == "closed" {
-			return fmt.Sprintf("%s%s was closed", issueRef(f.Ref), where)
+		ref := issueRef(f.Ref)
+		if !strings.EqualFold(c.Ref, f.Ref) {
+			// A held issue is opened under a new key when it starts.
+			ref += " (opened for " + issueRef(c.Ref) + ")"
 		}
-		return fmt.Sprintf("the agent on %s%s ended a turn in %s", issueRef(f.Ref), where, f.On)
+		if f.On == "closed" {
+			return fmt.Sprintf("%s%s was closed", ref, where)
+		}
+		return fmt.Sprintf("the agent on %s%s ended a turn in %s", ref, where, f.On)
 	case CondJob:
 		return fmt.Sprintf("a run of the %s job%s ended: %s", f.Ref, where, f.On)
 	}
