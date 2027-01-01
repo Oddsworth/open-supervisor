@@ -187,6 +187,7 @@ type rawPR struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	State       string `json:"state"`
+	UpdatedOn   string `json:"updated_on"`
 	Source      struct {
 		Branch struct {
 			Name string `json:"name"`
@@ -215,8 +216,13 @@ func (p rawPR) pr() core.PR {
 	case "DECLINED", "SUPERSEDED":
 		state = core.PRClosed
 	}
+	var closed time.Time
+	if state != core.PROpen {
+		// Closing a PR updates it, so it closed no later than its last update.
+		closed = parseTime(p.UpdatedOn)
+	}
 	return core.PR{ID: p.ID, Title: p.Title, State: state, Branch: p.Source.Branch.Name, Base: p.Destination.Branch.Name,
-		HeadSHA: p.Source.Commit.Hash, Body: p.Description, URL: p.Links.HTML.Href}
+		HeadSHA: p.Source.Commit.Hash, Body: p.Description, URL: p.Links.HTML.Href, ClosedAt: closed}
 }
 
 const allStates = "&state=OPEN&state=MERGED&state=DECLINED&state=SUPERSEDED"

@@ -346,16 +346,7 @@ func (p *Project) onSignal(s core.Signal) {
 			return
 		}
 		if s.PR.HeadSHA != "" {
-			p.Store.Update(r.Key, func(x *store.Record) {
-				if x.HeadSHA != s.PR.HeadSHA {
-					now := time.Now().UTC()
-					x.HeadSHA = s.PR.HeadSHA
-					x.HeadAt = &now
-					x.ChecksReported = ""
-					x.ChecksSeen = nil
-					x.ChecksMissing = nil
-				}
-			})
+			p.Store.Update(r.Key, func(x *store.Record) { x.SetHead(s.PR.ID, s.PR.HeadSHA) })
 			p.scheduleChecks(s.PR.HeadSHA)
 		}
 		key := r.Key
@@ -370,7 +361,7 @@ func (p *Project) onSignal(s core.Signal) {
 		}
 		go p.hub.fact(core.Fact{Kind: core.CondPR, Project: p.Name, Ref: strconv.Itoa(s.PR.ID), On: string(s.PR.State)})
 		if r := p.recordForPR(*s.PR); r != nil {
-			p.reportPRClosed(r.Key, s.PR.ID, s.PR.State == core.PRMerged)
+			p.reportPRClosed(r.Key, *s.PR)
 		}
 	case core.SigChecks:
 		if s.SHA != "" {
@@ -404,11 +395,15 @@ func (p *Project) issueOfPR(pr core.PR) string {
 	return ""
 }
 
-func (p *Project) reportPRClosed(key string, pr int, merged bool) {
+// reportPRClosed tells the agent one of its PRs merged or closed, once. One that closed before the issue was
+// claimed is only noted: an issue taken up again after its record was dropped has the PRs of its earlier rounds
+// on its branch, and they aren't news.
+func (p *Project) reportPRClosed(key string, view core.PR) {
+	pr := view.ID
 	if r := p.Store.Get(key); r == nil || slices.Contains(r.ClosedPRs, pr) {
 		return
 	}
-	already := false
+	already, old := false, false
 	p.Store.Update(key, func(x *store.Record) {
 		for _, c := range x.ClosedPRs {
 			if c == pr {
@@ -416,17 +411,18 @@ func (p *Project) reportPRClosed(key string, pr int, merged bool) {
 				return
 			}
 		}
+		old = !view.ClosedAt.IsZero() && view.ClosedAt.Before(x.ClaimedAt)
 		x.ClosedPRs = append(x.ClosedPRs, pr)
 		if x.PRClosedAt == nil {
 			x.PRClosedAt = map[int]time.Time{}
 		}
 		x.PRClosedAt[pr] = time.Now().UTC()
 	})
-	if already {
+	if already || old {
 		return
 	}
 	action := "closed"
-	if merged {
+	if view.State == core.PRMerged {
 		action = "merged"
 	}
 	p.enqueue(key, core.Event{Type: core.EvPR, PR: pr, Action: action, At: time.Now().UTC()})
@@ -1388,10 +1384,7 @@ func (p *Project) evaluateChecks(sha string) {
 	if late && len(result.Missing(r.ChecksMissing)) > 0 {
 		return
 	}
-	pr := 0
-	if len(r.PRs) > 0 {
-		pr = r.PRs[len(r.PRs)-1]
-	}
+	pr := headPR(r)
 	var view core.PR
 	if pr != 0 {
 		if view, err = p.Repo.PR(ctx, pr); err != nil {
@@ -1460,6 +1453,18 @@ func (p *Project) evaluateChecks(sha string) {
 		return
 	}
 	p.enqueue(r.Key, core.Event{Type: core.EvChecks, PR: pr, SHA: sha, Passed: len(result.Failed) == 0 && len(missing) == 0 && !conflicts, Failed: result.Failed, Missing: missing, Preview: result.Preview, None: none, Conflicts: conflicts, StackedOn: stacked, Base: view.Base, At: time.Now().UTC()})
+}
+
+// headPR is the PR the record's head belongs to: on a record from before that was kept, the open one, else the
+// newest; 0 with none.
+func headPR(r *store.Record) int {
+	if r.HeadPR != 0 {
+		return r.HeadPR
+	}
+	if id := openPR(r); id != 0 || len(r.PRs) == 0 {
+		return id
+	}
+	return r.PRs[len(r.PRs)-1]
 }
 
 // rerunning watches a head whose checks were already reported again once they are under way afresh, so an agent
@@ -1532,7 +1537,7 @@ func (p *Project) refreshPRs(key string) (open, ok bool) {
 	}
 	// Write only when something changed: every write moves UpdatedAt, and a finished record whose UpdatedAt
 	// keeps moving is never left out of the reconcile or pruned.
-	changed := head != nil && r.HeadSHA != head.HeadSHA
+	changed := head != nil && (r.HeadSHA != head.HeadSHA || r.HeadPR != head.ID)
 	for _, id := range ids {
 		changed = changed || !r.HasPR(id)
 	}
@@ -1541,19 +1546,14 @@ func (p *Project) refreshPRs(key string) (open, ok bool) {
 			for _, id := range ids {
 				x.AddPR(id)
 			}
-			if head != nil && x.HeadSHA != head.HeadSHA {
-				now := time.Now().UTC()
-				x.HeadSHA = head.HeadSHA
-				x.HeadAt = &now
-				x.ChecksReported = ""
-				x.ChecksSeen = nil
-				x.ChecksMissing = nil
+			if head != nil {
+				x.SetHead(head.ID, head.HeadSHA)
 			}
 		})
 	}
 	for _, id := range ids {
 		if pr := views[id]; pr.State != core.PROpen {
-			p.reportPRClosed(key, id, pr.State == core.PRMerged)
+			p.reportPRClosed(key, pr)
 		}
 	}
 	return head != nil, true

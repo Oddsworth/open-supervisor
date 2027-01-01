@@ -175,6 +175,7 @@ type rawPull struct {
 	State    string     `json:"state"`
 	Merged   bool       `json:"merged"`
 	MergedAt *time.Time `json:"merged_at"`
+	ClosedAt time.Time  `json:"closed_at"`
 	Body     string     `json:"body"`
 	HTMLURL  string     `json:"html_url"`
 	Head     struct {
@@ -206,7 +207,7 @@ func (p rawPull) pr() core.PR {
 	default:
 		merge = core.MergeClean
 	}
-	return core.PR{ID: p.Number, Title: p.Title, State: state, Branch: p.Head.Ref, Base: p.Base.Ref, HeadSHA: p.Head.SHA, BaseSHA: p.Base.SHA, Body: p.Body, URL: p.HTMLURL, Mergeable: merge}
+	return core.PR{ID: p.Number, Title: p.Title, State: state, Branch: p.Head.Ref, Base: p.Base.Ref, HeadSHA: p.Head.SHA, BaseSHA: p.Base.SHA, Body: p.Body, URL: p.HTMLURL, ClosedAt: p.ClosedAt, Mergeable: merge}
 }
 
 // ---- markers --------------------------------------------------------------------------------------------

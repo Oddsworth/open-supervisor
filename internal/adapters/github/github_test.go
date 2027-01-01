@@ -705,7 +705,7 @@ func TestPRsForReadsBranchAndTimeline(t *testing.T) {
 			if r.URL.Query().Get("head") != "octo:agent/issue-12" || r.URL.Query().Get("state") != "all" {
 				t.Errorf("pulls query %s", r.URL.RawQuery)
 			}
-			fmt.Fprint(w, `[{"number": 5, "state": "open", "head": {"ref": "agent/issue-12", "sha": "abc"}}]`)
+			fmt.Fprint(w, `[{"number": 5, "state": "open", "closed_at": null, "head": {"ref": "agent/issue-12", "sha": "abc"}}]`)
 		case "/repos/octo/widgets/issues/12/timeline":
 			fmt.Fprint(w, `[
 				{"event": "labeled"},
@@ -715,7 +715,7 @@ func TestPRsForReadsBranchAndTimeline(t *testing.T) {
 				{"event": "cross-referenced", "source": {"type": "issue", "issue": {"number": 11, "pull_request": {}, "repository": {"full_name": "octo/other"}}}}
 			]`)
 		case "/repos/octo/widgets/pulls/9":
-			fmt.Fprint(w, `{"number": 9, "state": "closed", "merged_at": "2026-10-01T00:00:00Z", "head": {"ref": "fix", "sha": "def"}}`)
+			fmt.Fprint(w, `{"number": 9, "state": "closed", "merged_at": "2026-10-01T00:00:00Z", "closed_at": "2026-10-01T00:00:00Z", "head": {"ref": "fix", "sha": "def"}}`)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -727,6 +727,9 @@ func TestPRsForReadsBranchAndTimeline(t *testing.T) {
 	}
 	if len(prs) != 2 || prs[0].ID != 5 || prs[1].ID != 9 {
 		t.Fatalf("PRs %+v, want 5 and 9", prs)
+	}
+	if at := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC); !prs[0].ClosedAt.IsZero() || !prs[1].ClosedAt.Equal(at) {
+		t.Fatalf("closed at %s and %s, want never and %s", prs[0].ClosedAt, prs[1].ClosedAt, at)
 	}
 }
 

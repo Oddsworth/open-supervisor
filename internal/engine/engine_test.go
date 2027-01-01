@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -795,6 +796,93 @@ func TestChecksAndMergeReachTheAgent(t *testing.T) {
 	if body := agent.turns()[2].Body; !strings.Contains(body, "PR #42 merged") {
 		t.Fatalf("merge turn:\n%s", body)
 	}
+}
+
+// An issue taken up again after its record was dropped has the merged PRs of its earlier rounds on its branch,
+// which the reconcile can learn of after the webhook has brought the new one.
+func TestEarlierRoundsPRsAreNotNews(t *testing.T) {
+	const sha = "328a2d9bf0563271"
+	finish := make(chan struct{})
+	sup, p := setup(t, func(adapter.TurnSpec, *fakeTurn) core.Outcome {
+		<-finish
+		return core.Outcome{OK: true, Status: &core.Status{State: core.Building, Summary: "pushed"}}
+	})
+	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+	p.reconcile()
+	waitFor(t, "first turn", func() bool { return len(agent.turns()) == 1 })
+	sup.limit(p.AgentName, time.Now().Add(time.Hour)) // no turn starts, so what is queued stays queued
+
+	open := core.PR{ID: 51, State: core.PROpen, Branch: "agent/issue-4", Base: "main", HeadSHA: sha}
+	p.onSignal(core.Signal{Type: core.SigPRChanged, PR: &open})
+	claimed := p.Store.Get("4").ClaimedAt
+	host.mu.Lock()
+	host.prs[51] = open
+	host.prs[30] = core.PR{ID: 30, State: core.PRMerged, Branch: "agent/issue-4", HeadSHA: "e46e092aaaa", ClosedAt: claimed.Add(-8 * 24 * time.Hour)}
+	host.prs[38] = core.PR{ID: 38, State: core.PRClosed, Branch: "agent/issue-4", HeadSHA: "e46e092bbbb", ClosedAt: claimed.Add(-time.Hour)}
+	// Opened and merged since the claim, with its webhooks missed: news.
+	host.prs[50] = core.PR{ID: 50, State: core.PRMerged, Branch: "agent/issue-4", HeadSHA: "e46e092cccc", ClosedAt: claimed.Add(time.Second)}
+	host.mu.Unlock()
+	close(finish)
+	waitFor(t, "building", func() bool { return state(p, "4") == store.Building })
+	host.mu.Lock()
+	host.checks[sha] = core.Checks{Any: true, Complete: true, Runs: []core.CheckRun{{Name: "test"}}}
+	host.mu.Unlock()
+	p.reconcile()
+
+	var merged, checked []int
+	waitFor(t, "the checks", func() bool {
+		merged, checked = nil, nil
+		for _, e := range p.Store.Get("4").Queue {
+			switch e.Type {
+			case core.EvPR:
+				merged = append(merged, e.PR)
+			case core.EvChecks:
+				checked = append(checked, e.PR)
+			}
+		}
+		return len(checked) > 0
+	})
+	if !slices.Equal(merged, []int{50}) {
+		t.Errorf("told PRs %v closed, want only 50", merged)
+	}
+	if !slices.Equal(checked, []int{51}) {
+		t.Errorf("checks reported on PRs %v, want 51", checked)
+	}
+	r := p.Store.Get("4")
+	if !slices.Equal(r.PRs, []int{30, 38, 50, 51}) || openPR(r) != 51 {
+		t.Errorf("PRs %v, closed %v", r.PRs, r.ClosedPRs)
+	}
+}
+
+// The checks name the PR whose head they ran on, not the issue's newest PR.
+func TestChecksNameThePRTheyRanOn(t *testing.T) {
+	const sha = "0ddba11c0ffee"
+	finish := make(chan struct{})
+	sup, p := setup(t, func(adapter.TurnSpec, *fakeTurn) core.Outcome {
+		<-finish
+		return review("up")
+	})
+	host.issues["4"] = &core.Issue{Key: "4", Title: "Four", Open: true}
+	p.reconcile()
+	waitFor(t, "first turn", func() bool { return len(agent.turns()) == 1 })
+	sup.limit(p.AgentName, time.Now().Add(time.Hour))
+	close(finish)
+	waitFor(t, "turn ended", func() bool { return p.Store.Get("4").Turns == 1 })
+	host.mu.Lock()
+	host.prs[42] = core.PR{ID: 42, State: core.PROpen, Branch: "agent/issue-4", HeadSHA: sha}
+	host.prs[43] = core.PR{ID: 43, State: core.PRClosed, Branch: "agent/issue-4", HeadSHA: "beefbeef"}
+	host.checks[sha] = core.Checks{Any: true, Complete: true, Failed: []string{"test"}, Runs: []core.CheckRun{{Name: "test"}}}
+	host.mu.Unlock()
+	p.reconcile()
+	for _, e := range p.Store.Get("4").Queue {
+		if e.Type == core.EvChecks {
+			if e.PR != 42 || e.SHA != sha {
+				t.Fatalf("checks on PR #%d at %s, want #42 at %s", e.PR, e.SHA, sha)
+			}
+			return
+		}
+	}
+	t.Fatalf("no checks reported: %+v", p.Store.Get("4").Queue)
 }
 
 func TestMissingRequiredCheckIsNotAPass(t *testing.T) {

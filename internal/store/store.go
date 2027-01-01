@@ -59,18 +59,19 @@ type Record struct {
 	State   State  `json:"state"`
 	// PreviousState is where to go back to when the owner detaches.
 	PreviousState State `json:"previousState,omitempty"`
-	// PRs belong to this issue: from its branch, and any the agent reports.
+	// PRs belong to this issue, oldest first: from its branch, and any the agent reports.
 	PRs []int `json:"prs"`
 	// ClosedPRs were already reported merged or closed, so the agent hears each once.
 	ClosedPRs []int `json:"closedPrs"`
 	// PRClosedAt is when each of ClosedPRs was seen closed, so the reconcile stops reading it an hour on.
 	PRClosedAt map[int]time.Time `json:"prClosedAt,omitempty"`
-	// HeadSHA is the open PR's head; HeadAt is when it was first seen, so a repo with no checks at all isn't
+	// HeadSHA is the open PR's head and HeadPR that PR (0 on a record from before it was kept); HeadAt is when it was first seen, so a repo with no checks at all isn't
 	// waited on for ever; ChecksReported is the head whose checks were last reported, ChecksSeen the checks that
 	// report was based on (empty when there were none, nil when it wasn't kept), so one that starts later is
 	// news, and ChecksMissing the required checks that hadn't reported on it then, so the agent hears again when
 	// they do.
 	HeadSHA        string     `json:"headSha,omitempty"`
+	HeadPR         int        `json:"headPr,omitempty"`
 	HeadAt         *time.Time `json:"headAt,omitempty"`
 	ChecksReported string     `json:"checksReported,omitempty"`
 	ChecksSeen     []string   `json:"checksSeen,omitzero"`
@@ -121,11 +122,26 @@ type Record struct {
 // HasPR reports whether the PR belongs to the issue.
 func (r *Record) HasPR(id int) bool { return contains(r.PRs, id) }
 
-// AddPR adds a PR to the issue, once.
+// AddPR adds a PR to the issue, once, keeping the oldest first: a PR can be learnt of after a newer one.
 func (r *Record) AddPR(id int) {
 	if id > 0 && !r.HasPR(id) {
 		r.PRs = append(r.PRs, id)
+		sort.Ints(r.PRs)
 	}
+}
+
+// SetHead notes the open PR and its head. A new head starts its checks afresh.
+func (r *Record) SetHead(pr int, sha string) {
+	r.HeadPR = pr
+	if r.HeadSHA == sha {
+		return
+	}
+	now := time.Now().UTC()
+	r.HeadSHA = sha
+	r.HeadAt = &now
+	r.ChecksReported = ""
+	r.ChecksSeen = nil
+	r.ChecksMissing = nil
 }
 
 // PRSettled reports whether the PR closed before cutoff. One reported closed before its time was kept counts.
