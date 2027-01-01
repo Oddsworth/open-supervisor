@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.12.4](https://github.com/Oddsworth/open-supervisor/compare/v1.12.3...v1.12.4) (2027-01-01)
+
+### Bug Fixes
+
+* **engine:** don't count skipped checks as results ([#203](https://github.com/Oddsworth/open-supervisor/issues/203)) ([a23f9fc](https://github.com/Oddsworth/open-supervisor/commit/a23f9fc89913a96b73c934863c689188f3332dd4))
+* **engine:** name the PR its checks ran on, and don't report merges from before the claim ([#199](https://github.com/Oddsworth/open-supervisor/issues/199)) ([64fe01e](https://github.com/Oddsworth/open-supervisor/commit/64fe01efd4a58e5685eeba4a6eaee42ef01b3447))
+* **playbooks:** tell agents to link files by commit so links outlive the branch ([#204](https://github.com/Oddsworth/open-supervisor/issues/204)) ([f3fdb61](https://github.com/Oddsworth/open-supervisor/commit/f3fdb6194d4fb1eef932aedea27217160f72fd7a))
+* **toolbelt:** mark where a thread ends and word empty lists so they can't read as a comment ([#198](https://github.com/Oddsworth/open-supervisor/issues/198)) ([42e9020](https://github.com/Oddsworth/open-supervisor/commit/42e902064b7faf3abfddc55619685e71ba81d696))
+* **waits:** let a wait name a held issue and follow it when it starts ([#200](https://github.com/Oddsworth/open-supervisor/issues/200)) ([8ace506](https://github.com/Oddsworth/open-supervisor/commit/8ace5068ee7efcfc905c491885aea5a909167481)), closes [scheduled#77](https://github.com/Oddsworth/scheduled/issues/77)
+
 ## [1.12.3](https://github.com/Oddsworth/open-supervisor/compare/v1.12.2...v1.12.3) (2026-12-29)
 
 ### Bug Fixes
